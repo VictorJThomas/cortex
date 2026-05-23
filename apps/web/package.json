@@ -4,7 +4,6 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "prebuild": "pnpm --filter @cortex/db build",
     "build": "next build",
     "start": "next start",
     "lint": "eslint"

@@ -1,3 +1,0 @@
-{
-  "buildCommand": "cd ../.. && pnpm install && pnpm --filter @cortex/db build && pnpm --filter @cortex/web build"
-}
