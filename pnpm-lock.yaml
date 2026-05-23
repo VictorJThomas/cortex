@@ -16,6 +16,9 @@ importers:
       '@hono/node-server':
         specifier: ^2.0.3
         version: 2.0.3(hono@4.12.22)
+      drizzle-orm:
+        specifier: ^0.45.2
+        version: 0.45.2(@types/pg@8.20.0)(postgres@3.4.9)
       hono:
         specifier: ^4.12.22
         version: 4.12.22
@@ -106,6 +109,9 @@ importers:
       tsx:
         specifier: ^4.22.3
         version: 4.22.3
+      typescript:
+        specifier: ^5
+        version: 5.9.3
 
 packages:
 

@@ -1,0 +1,9 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "build": {
+    "buildCommand": "pnpm --filter @cortex/db build && pnpm --filter @cortex/api build"
+  },
+  "deploy": {
+    "startCommand": "pnpm --filter @cortex/api start"
+  }
+}
