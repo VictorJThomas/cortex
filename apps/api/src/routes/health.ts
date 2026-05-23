@@ -1,6 +1,5 @@
 import { Hono } from 'hono';
-import { db } from '@cortex/db';
-import { sql } from 'drizzle-orm';
+import { db, sql } from '@cortex/db';
 
 export const health = new Hono();
 
