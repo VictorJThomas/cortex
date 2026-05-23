@@ -1,1 +1,41 @@
+# Dependencies
 node_modules/
+.pnp
+.pnp.js
+
+# Build outputs
+.next/
+dist/
+build/
+out/
+
+# Environment files
+.env.local
+.env.*.local
+# DO NOT add .env to gitignore — it's intentional as dev template
+# (add real secrets to .env.local which IS gitignored)
+
+# Drizzle
+packages/db/migrations/meta/
+
+# IDE
+.DS_Store
+*.pem
+.vscode/
+.idea/
+
+# Claude Code
+.claude/
+
+# Debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Vercel
+.vercel
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts

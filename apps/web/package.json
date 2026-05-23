@@ -9,7 +9,11 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@auth/drizzle-adapter": "^1.11.2",
+    "@cortex/db": "workspace:^",
+    "drizzle-orm": "^0.45.2",
     "next": "16.2.6",
+    "next-auth": "5.0.0-beta.25",
     "react": "19.2.4",
     "react-dom": "19.2.4"
   },
