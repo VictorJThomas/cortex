@@ -1,7 +1,6 @@
 import { createMiddleware } from 'hono/factory';
 import { getCookie } from 'hono/cookie';
-import { db, sessions, users } from '@cortex/db';
-import { eq, gt, and } from 'drizzle-orm';
+import { db, sessions, users, eq, gt, and } from '@cortex/db';
 
 export type AuthVariables = {
   Variables: {
