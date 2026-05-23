@@ -1,6 +1,0 @@
-{
-  "framework": "nextjs",
-  "buildCommand": "pnpm --filter @cortex/web build",
-  "outputDirectory": "apps/web/.next",
-  "installCommand": "pnpm install"
-}
