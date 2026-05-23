@@ -3,12 +3,9 @@
   "version": "1.0.0",
   "description": "",
   "main": "./src/client.ts",
+  "types": "./src/client.ts",
   "exports": {
-    ".": {
-      "import": "./src/client.ts",
-      "require": "./dist/client.js",
-      "default": "./src/client.ts"
-    }
+    ".": "./src/client.ts"
   },
   "scripts": {
     "build": "tsc",
