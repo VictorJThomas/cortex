@@ -2,7 +2,6 @@ import NextAuth from 'next-auth';
 import GitHub from 'next-auth/providers/github';
 import { DrizzleAdapter } from '@auth/drizzle-adapter';
 import { db, users, accounts, sessions, verificationTokens, workspaces, workspaceMembers } from '@cortex/db';
-import { eq } from 'drizzle-orm';
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   adapter: DrizzleAdapter(db, {
@@ -36,34 +35,26 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       session.user.id = user.id;
       return session;
     },
-    async signIn({ user }) {
-      if (!user.id) return true;
+  },
+  events: {
+    async createUser({ user }) {
+      if (!user.id) return;
 
-      const existing = await db
-        .select()
-        .from(workspaces)
-        .where(eq(workspaces.ownerId, user.id))
-        .limit(1);
+      const slug = `workspace-${user.id.slice(0, 8)}`;
+      const [ws] = await db
+        .insert(workspaces)
+        .values({
+          ownerId: user.id,
+          name: `${user.name ?? user.email}'s Workspace`,
+          slug,
+        })
+        .returning();
 
-      if (existing.length === 0) {
-        const slug = `workspace-${user.id.slice(0, 8)}`;
-        const [ws] = await db
-          .insert(workspaces)
-          .values({
-            ownerId: user.id,
-            name: `${user.name ?? user.email}'s Workspace`,
-            slug,
-          })
-          .returning();
-
-        await db.insert(workspaceMembers).values({
-          workspaceId: ws.id,
-          userId: user.id,
-          role: 'owner',
-        });
-      }
-
-      return true;
+      await db.insert(workspaceMembers).values({
+        workspaceId: ws.id,
+        userId: user.id,
+        role: 'owner',
+      });
     },
   },
 });
