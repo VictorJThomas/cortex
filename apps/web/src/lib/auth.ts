@@ -1,7 +1,7 @@
 import NextAuth from 'next-auth';
 import GitHub from 'next-auth/providers/github';
 import { DrizzleAdapter } from '@auth/drizzle-adapter';
-import { db, users, accounts, sessions, verificationTokens, workspaces, workspaceMembers } from '@cortex/db';
+import { db, users, accounts, sessions, verificationTokens } from '@cortex/db';
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   trustHost: true,
@@ -35,27 +35,6 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     async session({ session, user }) {
       session.user.id = user.id;
       return session;
-    },
-  },
-  events: {
-    async createUser({ user }) {
-      if (!user.id) return;
-
-      const slug = `workspace-${user.id.slice(0, 8)}`;
-      const [ws] = await db
-        .insert(workspaces)
-        .values({
-          ownerId: user.id,
-          name: `${user.name ?? user.email}'s Workspace`,
-          slug,
-        })
-        .returning();
-
-      await db.insert(workspaceMembers).values({
-        workspaceId: ws.id,
-        userId: user.id,
-        role: 'owner',
-      });
     },
   },
 });
