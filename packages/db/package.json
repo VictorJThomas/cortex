@@ -2,10 +2,10 @@
   "name": "@cortex/db",
   "version": "1.0.0",
   "description": "",
-  "main": "./dist/client.js",
-  "types": "./dist/client.d.ts",
+  "main": "./src/client.ts",
+  "types": "./src/client.ts",
   "exports": {
-    ".": "./dist/client.js"
+    ".": "./src/client.ts"
   },
   "scripts": {
     "build": "tsc --project tsconfig.json",
