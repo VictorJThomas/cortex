@@ -9,11 +9,21 @@ import { chunksRoute } from './routes/chunks';
 
 const app = new Hono();
 
+// Comma-separated list of allowed origins. credentials:true forbids '*',
+// so each request origin must exact-match an entry.
+const allowedOrigins = (process.env.WEB_URL ?? 'http://localhost:3000')
+  .split(',')
+  .map((o) => o.trim().replace(/\/$/, ''))
+  .filter(Boolean);
+
 app.use('*', logger());
 app.use(
   '*',
   cors({
-    origin: process.env.WEB_URL ?? 'http://localhost:3000',
+    origin: (origin) => {
+      if (!origin) return allowedOrigins[0];
+      return allowedOrigins.includes(origin) ? origin : null;
+    },
     credentials: true,
   })
 );
