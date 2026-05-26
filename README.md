@@ -4,22 +4,13 @@
 
 **Status**: In development — Week 1 foundation complete.
 
+![Architecture](docs/architecture.svg)
+
 ## What is this?
 
 Cortex is an AI-powered codebase assistant. Point it at a GitHub repo, and ask questions across the entire codebase using hybrid semantic + full-text search, AST-aware chunking, and an agentic retrieval loop.
 
 Built as a portfolio project to demonstrate production-grade RAG pipeline engineering.
-
-## Architecture
-
-```
-Next.js (Vercel)  ←→  Hono API (Railway)  ←→  Postgres + pgvector (Neon)
-                                          ←→  Redis (Railway)
-                                          ←→  Anthropic Claude
-                                          ←→  Voyage AI (embeddings)
-```
-
-Full architecture diagram: see `/docs/architecture.svg` (coming Week 2).
 
 ## Tech Stack
 
@@ -31,7 +22,7 @@ Full architecture diagram: see `/docs/architecture.svg` (coming Week 2).
 | ORM | Drizzle | TypeScript-first, pgvector support |
 | Auth | Auth.js v5 | GitHub OAuth, database sessions |
 | Embeddings | Voyage `voyage-code-3` | Best-in-class for code retrieval |
-| LLM | Claude 3.5 Sonnet | Tool use, long context |
+| LLM | Claude Sonnet 4.5 | Tool use, long context, extended thinking |
 
 ## Local Development
 
@@ -39,7 +30,7 @@ Full architecture diagram: see `/docs/architecture.svg` (coming Week 2).
 
 ```bash
 # 1. Clone and install
-git clone https://github.com/<you>/cortex
+git clone https://github.com/VictorJThomas/cortex
 cd cortex
 pnpm install
 
