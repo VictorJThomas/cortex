@@ -1,5 +1,5 @@
 import { Queue, QueueEvents } from 'bullmq';
-import IORedis from 'ioredis';
+import type { ConnectionOptions } from 'bullmq';
 
 export type IngestionJobData = {
   repositoryId: string;
@@ -10,15 +10,32 @@ export type IngestionJobData = {
 
 export const INGESTION_QUEUE = 'ingestion';
 
-// Falls back to localhost so the module loads without throwing.
-// The real URL must be set via REDIS_URL env var — Railway injects this automatically
-// once you add a Redis service and reference it.
-export const connection = new IORedis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
-  maxRetriesPerRequest: null,
-  lazyConnect: true,     // don't connect until first command
-  enableOfflineQueue: false,
-  retryStrategy: (times) => Math.min(times * 200, 5000),
-});
+function getConnectionOptions(): ConnectionOptions {
+  const url = process.env.REDIS_URL;
+  if (!url) {
+    console.error('[queue] REDIS_URL is not set — falling back to localhost:6379');
+    return { host: 'localhost', port: 6379 };
+  }
+  try {
+    const parsed = new URL(url);
+    return {
+      host: parsed.hostname,
+      port: parseInt(parsed.port || '6379', 10),
+      password: parsed.password || undefined,
+      username: parsed.username || undefined,
+      tls: parsed.protocol === 'rediss:' ? {} : undefined,
+    };
+  } catch {
+    console.error('[queue] Failed to parse REDIS_URL:', url);
+    return { host: 'localhost', port: 6379 };
+  }
+}
 
-export const ingestionQueue = new Queue<IngestionJobData>(INGESTION_QUEUE, { connection });
-export const ingestionQueueEvents = new QueueEvents(INGESTION_QUEUE, { connection });
+export const redisConnection: ConnectionOptions = getConnectionOptions();
+
+export const ingestionQueue = new Queue<IngestionJobData>(INGESTION_QUEUE, {
+  connection: redisConnection,
+});
+export const ingestionQueueEvents = new QueueEvents(INGESTION_QUEUE, {
+  connection: redisConnection,
+});

@@ -1,5 +1,5 @@
 import { Worker } from 'bullmq';
-import { connection, INGESTION_QUEUE, type IngestionJobData } from '@cortex/queue';
+import { redisConnection, INGESTION_QUEUE, type IngestionJobData } from '@cortex/queue';
 import { ingestRepository } from './ingest';
 
 const worker = new Worker<IngestionJobData>(
@@ -12,7 +12,7 @@ const worker = new Worker<IngestionJobData>(
     console.log(`[worker] completed job ${job.id}`);
   },
   {
-    connection,
+    connection: redisConnection,
     concurrency: 2,
   }
 );
