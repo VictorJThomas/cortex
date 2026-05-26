@@ -23,7 +23,7 @@ app.route('/me', me);
 app.route('/repositories', repos);
 app.route('/chunks', chunksRoute);
 
-const port = Number(process.env.API_PORT ?? 3001);
+const port = Number(process.env.PORT ?? process.env.API_PORT ?? 3001);
 console.log(`Cortex API listening on :${port}`);
 
 serve({ fetch: app.fetch, port });
