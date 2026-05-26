@@ -11,6 +11,11 @@
   "license": "ISC",
   "packageManager": "pnpm@10.7.0",
   "pnpm": {
-    "onlyBuiltDependencies": ["esbuild"]
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  },
+  "devDependencies": {
+    "dotenv-cli": "^11.0.0"
   }
 }

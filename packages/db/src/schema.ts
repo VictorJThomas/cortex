@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, timestamp, integer, primaryKey, index } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, timestamp, integer, primaryKey, index, uniqueIndex, customType } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
 
 // Auth.js tables — names match Auth.js DrizzleAdapter expectations
@@ -72,4 +72,72 @@ export const usersRelations = relations(users, ({ many }) => ({
 export const workspacesRelations = relations(workspaces, ({ one, many }) => ({
   owner: one(users, { fields: [workspaces.ownerId], references: [users.id] }),
   members: many(workspaceMembers),
+}));
+
+// Custom pgvector type — we'll use it next week, but define it now to avoid a migration churn
+export const vector = customType<{ data: number[]; driverData: string }>({
+  dataType() {
+    return 'vector(1024)';
+  },
+  toDriver(value: number[]) {
+    return `[${value.join(',')}]`;
+  },
+  fromDriver(value: string) {
+    return value.slice(1, -1).split(',').map(Number);
+  },
+});
+
+export const repositories = pgTable('repositories', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  githubFullName: text('github_full_name').notNull(), // "honojs/hono"
+  githubUrl: text('github_url').notNull(),
+  defaultBranch: text('default_branch'),
+  sourceType: text('source_type').notNull().default('manual_clone'), // 'manual_clone' | 'github_app'
+  installationId: text('installation_id'), // Phase 2
+  lastSyncedCommitSha: text('last_synced_commit_sha'),
+  status: text('status').notNull().default('pending'), // 'pending' | 'cloning' | 'chunking' | 'embedding' | 'ready' | 'failed'
+  statusMessage: text('status_message'),
+  fileCount: integer('file_count'),
+  chunkCount: integer('chunk_count'),
+  indexedAt: timestamp('indexed_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+}, (table) => ({
+  workspaceIdx: index('repositories_workspace_idx').on(table.workspaceId),
+  uniqueName: uniqueIndex('repositories_workspace_name_unique').on(table.workspaceId, table.githubFullName),
+}));
+
+export const chunks = pgTable('chunks', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  repositoryId: uuid('repository_id').notNull().references(() => repositories.id, { onDelete: 'cascade' }),
+  filePath: text('file_path').notNull(),
+  fileType: text('file_type').notNull(), // 'code' | 'markdown' | 'config'
+  language: text('language'),
+  symbolName: text('symbol_name'),
+  symbolKind: text('symbol_kind'), // 'function' | 'class' | 'method' | 'heading' | 'block'
+  startLine: integer('start_line').notNull(),
+  endLine: integer('end_line').notNull(),
+  content: text('content').notNull(),
+  contentHash: text('content_hash').notNull(),
+  tokenCount: integer('token_count'),
+  // embedding and fts_vector come next week
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+}, (table) => ({
+  repoIdx: index('chunks_repo_idx').on(table.repositoryId),
+  repoPathIdx: index('chunks_repo_path_idx').on(table.repositoryId, table.filePath),
+  // For idempotent re-ingestion in Phase 2
+  uniqueChunk: uniqueIndex('chunks_unique_position').on(table.repositoryId, table.filePath, table.startLine),
+}));
+
+export const ingestionJobs = pgTable('ingestion_jobs', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  repositoryId: uuid('repository_id').notNull().references(() => repositories.id, { onDelete: 'cascade' }),
+  status: text('status').notNull().default('queued'), // 'queued' | 'running' | 'completed' | 'failed'
+  bullJobId: text('bull_job_id'), // BullMQ job ID for lookups
+  startedAt: timestamp('started_at'),
+  completedAt: timestamp('completed_at'),
+  error: text('error'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+}, (table) => ({
+  repoIdx: index('ingestion_jobs_repo_idx').on(table.repositoryId),
 }));
