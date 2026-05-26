@@ -5,15 +5,20 @@ import { RepoList } from './repo-list';
 import { cookies } from 'next/headers';
 
 async function fetchRepos() {
-  const cookieStore = await cookies();
-  const cookieHeader = cookieStore.toString();
-  const res = await fetch(`${process.env.API_URL}/repositories`, {
-    headers: { Cookie: cookieHeader },
-    cache: 'no-store',
-  });
-  if (!res.ok) return [];
-  const data = await res.json();
-  return data.repositories;
+  const apiUrl = process.env.API_URL;
+  if (!apiUrl) return [];
+  try {
+    const cookieStore = await cookies();
+    const res = await fetch(`${apiUrl}/repositories`, {
+      headers: { Cookie: cookieStore.toString() },
+      cache: 'no-store',
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.repositories;
+  } catch {
+    return [];
+  }
 }
 
 export default async function Dashboard() {
