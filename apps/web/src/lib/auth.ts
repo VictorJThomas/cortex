@@ -15,6 +15,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     GitHub({
       clientId: process.env.AUTH_GITHUB_ID!,
       clientSecret: process.env.AUTH_GITHUB_SECRET!,
+      checks: ['state'],
       authorization: {
         params: { scope: 'read:user user:email repo' },
       },
