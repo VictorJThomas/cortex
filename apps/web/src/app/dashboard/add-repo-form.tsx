@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { API_URL } from '@/lib/api';
+import { PROXY_BASE } from '@/lib/api';
 
 export function AddRepoForm() {
   const [url, setUrl] = useState('');
@@ -13,7 +13,7 @@ export function AddRepoForm() {
     e.preventDefault();
     setLoading(true);
     setError(null);
-    const res = await fetch(`${API_URL}/repositories`, {
+    const res = await fetch(`${PROXY_BASE}/repositories`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },

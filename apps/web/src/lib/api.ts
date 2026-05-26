@@ -11,3 +11,7 @@ function normalize(url: string | undefined): string {
 
 export const API_URL = normalize(process.env.NEXT_PUBLIC_API_URL);
 export const SERVER_API_URL = normalize(process.env.API_URL);
+
+// Same-origin proxy path for client-side calls (see next.config.ts rewrites).
+// Keeps the session cookie attached — no cross-site cookie or CORS issues.
+export const PROXY_BASE = '/api/proxy';

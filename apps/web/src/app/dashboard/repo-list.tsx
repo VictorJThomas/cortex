@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { API_URL } from '@/lib/api';
+import { PROXY_BASE } from '@/lib/api';
 import Link from 'next/link';
 
 type Repo = {
@@ -28,7 +28,7 @@ export function RepoList({ repositories }: { repositories: Repo[] }) {
 
     const interval = setInterval(async () => {
       pollCount.current += 1;
-      const res = await fetch(`${API_URL}/repositories`, {
+      const res = await fetch(`${PROXY_BASE}/repositories`, {
         credentials: 'include',
       });
       if (res.ok) {
