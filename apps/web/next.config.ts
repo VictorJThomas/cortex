@@ -10,8 +10,10 @@ const nextConfig: NextConfig = {
   // Vercel domain (so the session cookie is sent), Vercel forwards to Railway.
   // Avoids cross-site cookie blocking and CORS for client-side calls.
   async rewrites() {
-    const api = (process.env.API_URL ?? '').replace(/\/$/, '');
+    let api = (process.env.API_URL ?? '').trim().replace(/\/$/, '');
     if (!api) return [];
+    // External rewrite destination must be an absolute URL with a protocol.
+    if (!/^https?:\/\//.test(api)) api = `https://${api}`;
     return [
       { source: '/api/proxy/:path*', destination: `${api}/:path*` },
     ];
