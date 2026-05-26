@@ -4,6 +4,8 @@ import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
 import { health } from './routes/health';
 import { me } from './routes/me';
+import { repos } from './routes/repositories';
+import { chunksRoute } from './routes/chunks';
 
 const app = new Hono();
 
@@ -18,6 +20,8 @@ app.use(
 
 app.route('/health', health);
 app.route('/me', me);
+app.route('/repositories', repos);
+app.route('/chunks', chunksRoute);
 
 const port = Number(process.env.API_PORT ?? 3001);
 console.log(`Cortex API listening on :${port}`);
