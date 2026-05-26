@@ -3,13 +3,13 @@ import { redirect } from 'next/navigation';
 import { AddRepoForm } from './add-repo-form';
 import { RepoList } from './repo-list';
 import { cookies } from 'next/headers';
+import { SERVER_API_URL } from '@/lib/api';
 
 async function fetchRepos() {
-  const apiUrl = process.env.API_URL;
-  if (!apiUrl) return [];
+  if (!SERVER_API_URL) return [];
   try {
     const cookieStore = await cookies();
-    const res = await fetch(`${apiUrl}/repositories`, {
+    const res = await fetch(`${SERVER_API_URL}/repositories`, {
       headers: { Cookie: cookieStore.toString() },
       cache: 'no-store',
     });

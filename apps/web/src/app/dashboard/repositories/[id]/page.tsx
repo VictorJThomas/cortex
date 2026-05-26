@@ -2,10 +2,11 @@ import { auth } from '@/lib/auth';
 import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
+import { SERVER_API_URL } from '@/lib/api';
 
 async function fetchRepo(id: string) {
   const cookieStore = await cookies();
-  const res = await fetch(`${process.env.API_URL}/repositories/${id}`, {
+  const res = await fetch(`${SERVER_API_URL}/repositories/${id}`, {
     headers: { Cookie: cookieStore.toString() },
     cache: 'no-store',
   });
@@ -16,7 +17,7 @@ async function fetchRepo(id: string) {
 
 async function fetchChunks(id: string, page: number) {
   const cookieStore = await cookies();
-  const res = await fetch(`${process.env.API_URL}/chunks/${id}?page=${page}`, {
+  const res = await fetch(`${SERVER_API_URL}/chunks/${id}?page=${page}`, {
     headers: { Cookie: cookieStore.toString() },
     cache: 'no-store',
   });
