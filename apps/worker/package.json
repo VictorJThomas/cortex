@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "dotenv -e ../../.env.local -e .env.local -- tsx watch src/index.ts",
     "build": "tsc",
-    "start": "node dist/index.js"
+    "start": "tsx src/index.ts"
   },
   "dependencies": {
     "@cortex/db": "workspace:*",

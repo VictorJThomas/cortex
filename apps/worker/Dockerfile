@@ -1,26 +1,20 @@
 FROM node:20-slim
 
-# git is required by simple-git for cloning
+# git is required by simple-git for cloning repos
 RUN apt-get update && apt-get install -y git && rm -rf /var/lib/apt/lists/*
 
 RUN npm install -g pnpm@10.7.0
 
 WORKDIR /app
 
-# Copy workspace manifest files first for layer caching
-COPY pnpm-workspace.yaml package.json pnpm-lock.yaml ./
-COPY packages/db/package.json ./packages/db/
-COPY packages/queue/package.json ./packages/queue/
-COPY apps/worker/package.json ./apps/worker/
+# Copy the whole workspace. The lockfile references every workspace package,
+# so a partial copy would fail --frozen-lockfile. node_modules is excluded
+# via .dockerignore.
+COPY . .
 
 RUN pnpm install --frozen-lockfile
 
-# Copy source
-COPY packages/db ./packages/db
-COPY packages/queue ./packages/queue
-COPY apps/worker ./apps/worker
-
-RUN pnpm --filter @cortex/db build
-RUN pnpm --filter @cortex/worker build
-
+# No build step: worker runs via tsx, which executes the TypeScript directly
+# (including the @cortex/db and @cortex/queue workspace deps whose entrypoints
+# are .ts files). node dist/index.js would crash on those TS imports.
 CMD ["pnpm", "--filter", "@cortex/worker", "start"]
