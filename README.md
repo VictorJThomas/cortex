@@ -55,7 +55,7 @@ Open `http://localhost:3000`, sign in with GitHub.
 
 - [x] Week 1: Monorepo, auth, API skeleton, deployed
 - [x] Week 2: Repo ingestion — clone, AST chunk, BullMQ worker
-- [ ] Week 3: Embeddings + hybrid search (pgvector + tsvector, Voyage reranker)
+- [x] Week 3: Embeddings + hybrid search (pgvector + tsvector, Voyage reranker)
 - [ ] Week 4: Agent loop with tool use (Anthropic SDK)
 - [ ] Week 5: Chat UI + streaming
 - [ ] Week 6: Eval harness

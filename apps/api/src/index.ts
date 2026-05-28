@@ -6,6 +6,7 @@ import { health } from './routes/health';
 import { me } from './routes/me';
 import { repos } from './routes/repositories';
 import { chunksRoute } from './routes/chunks';
+import { retrieveRoute } from './routes/retrieve';
 
 const app = new Hono();
 
@@ -32,6 +33,7 @@ app.route('/health', health);
 app.route('/me', me);
 app.route('/repositories', repos);
 app.route('/chunks', chunksRoute);
+app.route('/retrieve', retrieveRoute);
 
 const port = Number(process.env.PORT ?? process.env.API_PORT ?? 3001);
 console.log(`Cortex API listening on :${port}`);
