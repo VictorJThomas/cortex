@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, timestamp, integer, primaryKey, index, uniqueIndex, customType } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, timestamp, integer, primaryKey, index, uniqueIndex, customType, jsonb } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
 
 // Auth.js tables — names match Auth.js DrizzleAdapter expectations
@@ -141,4 +141,33 @@ export const ingestionJobs = pgTable('ingestion_jobs', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => ({
   repoIdx: index('ingestion_jobs_repo_idx').on(table.repositoryId),
+}));
+
+export const conversations = pgTable('conversations', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  repositoryId: uuid('repository_id').notNull().references(() => repositories.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  title: text('title'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (table) => ({
+  userRepoIdx: index('conversations_user_repo_idx').on(table.userId, table.repositoryId),
+}));
+
+export const messages = pgTable('messages', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  conversationId: uuid('conversation_id').notNull().references(() => conversations.id, { onDelete: 'cascade' }),
+  role: text('role').notNull(), // 'user' | 'assistant'
+  content: text('content').notNull(),
+  trace: jsonb('trace'),
+  retrievedChunkIds: uuid('retrieved_chunk_ids').array(),
+  inputTokens: integer('input_tokens'),
+  outputTokens: integer('output_tokens'),
+  cacheReadTokens: integer('cache_read_tokens'),
+  cacheWriteTokens: integer('cache_write_tokens'),
+  iterations: integer('iterations'),
+  latencyMs: integer('latency_ms'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+}, (table) => ({
+  convIdx: index('messages_conv_idx').on(table.conversationId, table.createdAt),
 }));

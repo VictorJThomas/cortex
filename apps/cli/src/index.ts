@@ -2,6 +2,12 @@ import { Command } from 'commander';
 import { db, repositories, eq } from '@cortex/db';
 import { vectorSearch, ftsSearch, hybridSearch, retrieve, VoyageClient } from '@cortex/embeddings';
 import type { RetrievedChunk } from '@cortex/embeddings';
+import {
+  runAgent,
+  searchCodebase, readFile, listDirectory, searchGithubIssues, webSearchDef,
+  saveTurn,
+  type Tool,
+} from '@cortex/agent';
 
 const program = new Command();
 
@@ -82,6 +88,74 @@ program
       console.log('─'.repeat(80));
     }
 
+    process.exit(0);
+  });
+
+const SYSTEM_USER_ID = '00000000-0000-0000-0000-000000000001';
+
+program
+  .command('ask <repoName> <question>')
+  .description('Ask Cortex a question. Runs the full agent loop and prints the trace.')
+  .option('-q, --quiet', 'only print the final answer')
+  .action(async (repoName: string, question: string, opts: { quiet?: boolean }) => {
+    const [repo] = await db
+      .select()
+      .from(repositories)
+      .where(eq(repositories.githubFullName, repoName))
+      .limit(1);
+    if (!repo) {
+      console.error(`Repo not found: ${repoName}`);
+      process.exit(1);
+    }
+
+    const tools: Tool[] = [searchCodebase, readFile, listDirectory, searchGithubIssues];
+    const startTs = Date.now();
+    const result = await runAgent({
+      question,
+      tools,
+      serverTools: [webSearchDef],
+      ctx: { repositoryId: repo.id, userId: SYSTEM_USER_ID },
+    });
+
+    if (!opts.quiet) {
+      console.log('\n=== TRACE ===');
+      for (const ev of result.trace) {
+        switch (ev.type) {
+          case 'turn_start':
+            console.log(`\n[turn ${ev.iteration}] start`);
+            break;
+          case 'tool_call':
+            console.log(`  → ${ev.toolName}(${JSON.stringify(ev.input).slice(0, 120)})`);
+            break;
+          case 'tool_result': {
+            const outStr = typeof ev.output === 'string' ? ev.output : JSON.stringify(ev.output);
+            console.log(`  ← ${ev.toolName} ${ev.isError ? '[ERROR]' : ''} ${outStr.slice(0, 120)} (${ev.latencyMs}ms)`);
+            break;
+          }
+          case 'turn_end':
+            console.log(`[turn ${ev.iteration}] ${ev.stopReason} · in=${ev.tokensIn} (cache_read=${ev.cacheReadTokens}) out=${ev.tokensOut} · ${ev.latencyMs}ms`);
+            break;
+          case 'error':
+            console.log(`[error] ${ev.message}`);
+            break;
+        }
+      }
+      console.log('\n=== USAGE ===');
+      console.log(`Iterations: ${result.usage.iterations}`);
+      console.log(`Tokens: in=${result.usage.totalInputTokens} (cache_read=${result.usage.cacheReadTokens}) out=${result.usage.totalOutputTokens}`);
+    }
+
+    console.log('\n=== ANSWER ===\n');
+    console.log(result.answer);
+
+    const convId = await saveTurn({
+      repositoryId: repo.id,
+      userId: SYSTEM_USER_ID,
+      question,
+      result,
+      latencyMs: Date.now() - startTs,
+    });
+    console.log(`\nSaved to conversation: ${convId}`);
     process.exit(0);
   });
 
