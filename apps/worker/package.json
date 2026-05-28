@@ -10,7 +10,9 @@
   },
   "dependencies": {
     "@cortex/db": "workspace:*",
+    "@cortex/embeddings": "workspace:*",
     "@cortex/queue": "workspace:*",
+    "p-limit": "^6.1.0",
     "bullmq": "^5.77.3",
     "simple-git": "^3.27.0",
     "tmp": "^0.2.3",

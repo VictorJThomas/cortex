@@ -4,6 +4,7 @@ import { db, repositories, chunks, ingestionJobs, eq } from '@cortex/db';
 import type { IngestionJobData } from '@cortex/queue';
 import { walkFiles } from './walker';
 import { chunkFile } from './chunker';
+import { embedRepository } from './embedding';
 
 type StatusUpdater = (status: string, message?: string) => void | Promise<void>;
 
@@ -68,6 +69,17 @@ export async function ingestRepository(data: IngestionJobData, onStatus: StatusU
       await db.insert(chunks).values(buffer).onConflictDoNothing();
       chunkCount += buffer.length;
     }
+
+    await db.update(repositories)
+      .set({ status: 'embedding', statusMessage: 'Generating embeddings...' })
+      .where(eq(repositories.id, repositoryId));
+    await onStatus('embedding', 'Generating embeddings...');
+
+    await embedRepository(repositoryId, async (progress) => {
+      await db.update(repositories)
+        .set({ statusMessage: `Embedding chunks: ${progress.done}/${progress.total}` })
+        .where(eq(repositories.id, repositoryId));
+    });
 
     await db.update(repositories)
       .set({

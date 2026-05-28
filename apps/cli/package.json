@@ -1,0 +1,16 @@
+{
+  "name": "@cortex/cli",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "pnpm@10.7.0",
+  "dependencies": {
+    "@cortex/db": "workspace:*",
+    "@cortex/embeddings": "workspace:*",
+    "commander": "^12.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "tsx": "^4.22.3",
+    "typescript": "^5"
+  }
+}

@@ -52,7 +52,17 @@ export default async function RepoPage({
         <Link href="/dashboard" className="text-sm text-gray-500 hover:underline">
           ← Dashboard
         </Link>
-        <h1 className="text-2xl font-semibold mt-2">{repo.githubFullName}</h1>
+        <div className="flex items-center justify-between mt-2">
+          <h1 className="text-2xl font-semibold">{repo.githubFullName}</h1>
+          {repo.status === 'ready' && (
+            <Link
+              href={`/dashboard/repositories/${id}/playground`}
+              className="text-sm bg-blue-600 text-white px-4 py-1.5 rounded-md hover:bg-blue-700"
+            >
+              Playground
+            </Link>
+          )}
+        </div>
         <p className="text-sm text-gray-500 mt-1">
           Status: <span className="font-medium">{repo.status}</span>
           {repo.chunkCount != null && ` · ${repo.fileCount} files · ${repo.chunkCount} chunks`}

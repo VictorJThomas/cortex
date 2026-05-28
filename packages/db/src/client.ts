@@ -10,4 +10,4 @@ export * from './schema';
 export type DB = typeof db;
 
 // Re-export drizzle-orm utilities for use by workspace consumers
-export { eq, gt, and, sql } from 'drizzle-orm';
+export { eq, gt, and, sql, isNull, inArray, desc, asc } from 'drizzle-orm';

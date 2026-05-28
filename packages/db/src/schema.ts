@@ -120,7 +120,8 @@ export const chunks = pgTable('chunks', {
   content: text('content').notNull(),
   contentHash: text('content_hash').notNull(),
   tokenCount: integer('token_count'),
-  // embedding and fts_vector come next week
+  embedding: vector('embedding'),
+  embeddedAt: timestamp('embedded_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => ({
   repoIdx: index('chunks_repo_idx').on(table.repositoryId),
