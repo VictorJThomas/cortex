@@ -7,6 +7,8 @@ import { me } from './routes/me';
 import { repos } from './routes/repositories';
 import { chunksRoute } from './routes/chunks';
 import { retrieveRoute } from './routes/retrieve';
+import { agentRoute } from './routes/agent';
+import { conversationsRoute } from './routes/conversations';
 
 const app = new Hono();
 
@@ -34,6 +36,8 @@ app.route('/me', me);
 app.route('/repositories', repos);
 app.route('/chunks', chunksRoute);
 app.route('/retrieve', retrieveRoute);
+app.route('/agent', agentRoute);
+app.route('/conversations', conversationsRoute);
 
 const port = Number(process.env.PORT ?? process.env.API_PORT ?? 3001);
 console.log(`Cortex API listening on :${port}`);

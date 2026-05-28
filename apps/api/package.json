@@ -9,6 +9,7 @@
     "start": "tsx src/index.ts"
   },
   "dependencies": {
+    "@cortex/agent": "workspace:*",
     "@cortex/db": "workspace:*",
     "@cortex/embeddings": "workspace:*",
     "@cortex/queue": "workspace:*",
