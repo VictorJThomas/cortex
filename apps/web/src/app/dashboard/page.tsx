@@ -1,4 +1,4 @@
-import { auth } from '@/lib/auth';
+import { auth, signOut } from '@/lib/auth';
 import { redirect } from 'next/navigation';
 import { AddRepoForm } from './add-repo-form';
 import { RepoList } from './repo-list';
@@ -31,7 +31,22 @@ export default async function Dashboard() {
     <main className="max-w-4xl mx-auto p-8">
       <header className="flex justify-between items-center mb-12">
         <h1 className="text-2xl font-semibold">Cortex</h1>
-        <span className="text-sm text-gray-600">{session?.user?.email}</span>
+        <div className="flex items-center gap-4">
+          <span className="text-sm text-gray-600">{session?.user?.email}</span>
+          <form
+            action={async () => {
+              'use server';
+              await signOut({ redirectTo: '/' });
+            }}
+          >
+            <button
+              type="submit"
+              className="text-sm text-gray-600 hover:text-black underline"
+            >
+              Sign out
+            </button>
+          </form>
+        </div>
       </header>
 
       <section className="mb-12">
