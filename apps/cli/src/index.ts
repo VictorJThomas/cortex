@@ -3,7 +3,7 @@ import { db, repositories, eq } from '@cortex/db';
 import { vectorSearch, ftsSearch, hybridSearch, retrieve, VoyageClient } from '@cortex/embeddings';
 import type { RetrievedChunk } from '@cortex/embeddings';
 import {
-  runAgent,
+  runAgent, streamAgent,
   searchCodebase, readFile, listDirectory, searchGithubIssues, webSearchDef,
   saveTurn,
   type Tool,
@@ -156,6 +156,32 @@ program
       latencyMs: Date.now() - startTs,
     });
     console.log(`\nSaved to conversation: ${convId}`);
+    process.exit(0);
+  });
+
+program
+  .command('stream-test <repoName> <question>')
+  .description('Smoke test streamAgent — prints text deltas + tool events live.')
+  .action(async (repoName: string, question: string) => {
+    const [repo] = await db.select().from(repositories).where(eq(repositories.githubFullName, repoName)).limit(1);
+    if (!repo) { console.error('repo not found'); process.exit(1); }
+
+    const gen = streamAgent({
+      question,
+      tools: [searchCodebase, readFile, listDirectory, searchGithubIssues],
+      serverTools: [webSearchDef],
+      ctx: { repositoryId: repo.id, userId: SYSTEM_USER_ID },
+    });
+
+    let res = await gen.next();
+    while (!res.done) {
+      const ev = res.value;
+      if (ev.type === 'text_delta') process.stdout.write(ev.text);
+      else console.log(`\n[${ev.type}]`, JSON.stringify(ev).slice(0, 160));
+      res = await gen.next();
+    }
+    console.log('\n\n=== USAGE ===');
+    console.log(res.value.usage);
     process.exit(0);
   });
 

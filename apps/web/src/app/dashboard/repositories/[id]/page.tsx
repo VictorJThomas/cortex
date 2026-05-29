@@ -55,12 +55,20 @@ export default async function RepoPage({
         <div className="flex items-center justify-between mt-2">
           <h1 className="text-2xl font-semibold">{repo.githubFullName}</h1>
           {repo.status === 'ready' && (
-            <Link
-              href={`/dashboard/repositories/${id}/playground`}
-              className="text-sm bg-blue-600 text-white px-4 py-1.5 rounded-md hover:bg-blue-700"
-            >
-              Playground
-            </Link>
+            <div className="flex gap-2">
+              <Link
+                href={`/dashboard/repositories/${id}/playground`}
+                className="text-sm bg-blue-600 text-white px-4 py-1.5 rounded-md hover:bg-blue-700"
+              >
+                Playground
+              </Link>
+              <Link
+                href={`/dashboard/repositories/${id}/chat`}
+                className="text-sm bg-black text-white px-4 py-1.5 rounded-md hover:bg-gray-800"
+              >
+                Chat
+              </Link>
+            </div>
           )}
         </div>
         <p className="text-sm text-gray-500 mt-1">

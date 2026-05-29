@@ -1,6 +1,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { db, conversations, messages, eq } from '@cortex/db';
-import type { AgentResult } from './loop';
+import type { AgentResult, TraceEvent } from './loop';
+import type { AgentUsage } from './stream-events';
 import { extractRetrievedChunkIds } from './index';
 
 export async function saveTurn({
@@ -52,6 +53,42 @@ export async function saveTurn({
     latencyMs,
   });
 
+  return convId;
+}
+
+export async function saveStreamedTurn({
+  conversationId, repositoryId, userId, question, answer, trace, usage, latencyMs,
+}: {
+  conversationId?: string;
+  repositoryId: string;
+  userId: string;
+  question: string;
+  answer: string;
+  trace: TraceEvent[];
+  usage: AgentUsage;
+  latencyMs: number;
+}): Promise<string> {
+  let convId = conversationId;
+  if (!convId) {
+    const [conv] = await db.insert(conversations).values({
+      repositoryId, userId, title: question.slice(0, 80),
+    }).returning();
+    convId = conv.id;
+  } else {
+    await db.update(conversations).set({ updatedAt: new Date() }).where(eq(conversations.id, convId));
+  }
+
+  await db.insert(messages).values({ conversationId: convId, role: 'user', content: question });
+  await db.insert(messages).values({
+    conversationId: convId, role: 'assistant', content: answer, trace,
+    retrievedChunkIds: extractRetrievedChunkIds(trace),
+    inputTokens: usage.totalInputTokens,
+    outputTokens: usage.totalOutputTokens,
+    cacheReadTokens: usage.cacheReadTokens,
+    cacheWriteTokens: usage.cacheWriteTokens,
+    iterations: usage.iterations,
+    latencyMs,
+  });
   return convId;
 }
 
