@@ -1,6 +1,6 @@
 export { createClient, DEFAULT_MODEL, MAX_TOKENS_PER_TURN } from './client';
 export { SYSTEM_PROMPT } from './system-prompt';
-export { runAgent } from './loop';
+export { runAgent, streamAgent } from './loop';
 export type { AgentOptions, AgentResult, TraceEvent } from './loop';
 export { searchCodebase } from './tools/search-codebase';
 export { readFile } from './tools/read-file';
@@ -8,7 +8,9 @@ export { listDirectory } from './tools/list-directory';
 export { searchGithubIssues } from './tools/search-github-issues';
 export { webSearchDef } from './tools/web-search';
 export type { Tool, ToolContext } from './tools/types';
-export { saveTurn, loadConversation } from './persist';
+export { saveTurn, saveStreamedTurn, loadConversation } from './persist';
+export type { StreamEvent, ToolSummary, AgentUsage } from './stream-events';
+export { summarizeToolResult } from './tool-summary';
 
 import type { TraceEvent } from './loop';
 export function extractRetrievedChunkIds(trace: TraceEvent[]): string[] {
