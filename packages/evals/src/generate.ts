@@ -100,14 +100,16 @@ ${c.content.slice(0, 2000)}`).join('\n\n');
 // Stratified batch sampling: group chunks by directory + file, pick batches
 // that have internal coherence (chunks from the same file or related files)
 export async function buildBatches(repositoryId: string, batchSize: number, maxBatches: number) {
+  // TABLESAMPLE avoids a full-table sort (ORDER BY spills to disk on large repos).
+  // 25% gives ~3k rows on a 13k-chunk repo — plenty for maxBatches files.
+  // JS groups by file below, so SQL ordering is not needed.
   const allChunks = (await db.execute(sql`
     SELECT id, file_path AS "filePath", symbol_name AS "symbolName",
            symbol_kind AS "symbolKind", start_line AS "startLine",
            end_line AS "endLine", content
-    FROM chunks
+    FROM chunks TABLESAMPLE BERNOULLI(25)
     WHERE repository_id = ${repositoryId}::uuid
-      AND length(content) > 200  -- skip trivially small chunks
-    ORDER BY file_path, start_line
+      AND length(content) > 200
   `)) as unknown as ChunkRow[];
 
   // Group by file

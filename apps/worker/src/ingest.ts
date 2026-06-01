@@ -1,6 +1,6 @@
 import { simpleGit } from 'simple-git';
 import * as tmp from 'tmp';
-import { db, repositories, chunks, ingestionJobs, eq } from '@cortex/db';
+import { db, repositories, chunks, ingestionJobs, eq, sql } from '@cortex/db';
 import type { IngestionJobData } from '@cortex/queue';
 import { walkFiles } from './walker';
 import { chunkFile } from './chunker';
@@ -105,5 +105,30 @@ export async function ingestRepository(data: IngestionJobData, onStatus: StatusU
     throw err;
   } finally {
     tmpDir.removeCallback();
+  }
+}
+
+export async function retryEmbedding(repositoryId: string): Promise<void> {
+  try {
+    await embedRepository(repositoryId, async (progress) => {
+      await db.update(repositories)
+        .set({ statusMessage: `Embedding chunks: ${progress.done}/${progress.total}` })
+        .where(eq(repositories.id, repositoryId));
+    });
+
+    const [{ count }] = await db
+      .select({ count: sql<number>`count(*)`.mapWith(Number) })
+      .from(chunks)
+      .where(eq(chunks.repositoryId, repositoryId));
+
+    await db.update(repositories)
+      .set({ status: 'ready', statusMessage: null, indexedAt: new Date(), chunkCount: count })
+      .where(eq(repositories.id, repositoryId));
+  } catch (err) {
+    console.error('[retry-embed] failed:', err);
+    await db.update(repositories)
+      .set({ status: 'failed', statusMessage: err instanceof Error ? err.message : String(err) })
+      .where(eq(repositories.id, repositoryId));
+    throw err;
   }
 }
