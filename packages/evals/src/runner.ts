@@ -30,25 +30,37 @@ export type RunConfig = {
   judgeEnabled: boolean;
 };
 
-export async function runFullEval(datasetId: string, config: RunConfig, concurrency = 3) {
+export async function runFullEval(datasetId: string, config: RunConfig, concurrency = 3, resumeRunId?: string) {
   const [dataset] = await db.select().from(evalDatasets).where(eq(evalDatasets.id, datasetId)).limit(1);
   if (!dataset) throw new Error('Dataset not found');
 
   const examples = await db.select().from(evalExamples).where(eq(evalExamples.datasetId, datasetId));
 
-  let gitSha = '';
-  try { gitSha = execSync('git rev-parse HEAD').toString().trim(); } catch {}
+  // Resume: reopen an existing run and skip examples it already has results for.
+  // Fresh: stamp gitSha + insert a new run row.
+  let run: typeof evalRuns.$inferSelect;
+  let doneIds = new Set<string>();
+  if (resumeRunId) {
+    const [existing] = await db.select().from(evalRuns).where(eq(evalRuns.id, resumeRunId)).limit(1);
+    if (!existing) throw new Error(`Run not found: ${resumeRunId}`);
+    run = existing;
+    const done = await db.select({ exampleId: evalResults.exampleId }).from(evalResults).where(eq(evalResults.runId, run.id));
+    doneIds = new Set(done.map((d) => d.exampleId));
+    console.log(`Resuming run ${run.id} (${run.name}): ${doneIds.size} done, ${examples.length - doneIds.size} remaining`);
+  } else {
+    let gitSha = '';
+    try { gitSha = execSync('git rev-parse HEAD').toString().trim(); } catch {}
+    [run] = await db.insert(evalRuns).values({
+      datasetId, name: config.name, config, gitSha, exampleCount: examples.length,
+    }).returning();
+    console.log(`Run ${run.id} (${config.name}) starting on ${examples.length} examples...`);
+  }
 
-  const [run] = await db.insert(evalRuns).values({
-    datasetId, name: config.name, config, gitSha, exampleCount: examples.length,
-  }).returning();
-  console.log(`Run ${run.id} (${config.name}) starting on ${examples.length} examples...`);
-
+  const todo = examples.filter((ex) => !doneIds.has(ex.id));
   const limit = pLimit(concurrency);
-  const allResults: { retrieval: ReturnType<typeof computeRetrievalMetrics>; judge: Awaited<ReturnType<typeof judgeAnswer>> | null }[] = [];
   let failed = 0;
 
-  await Promise.all(examples.map((ex, i) => limit(async () => {
+  await Promise.all(todo.map((ex, i) => limit(async () => {
    try {
     const start = Date.now();
     const retrievalLatency = 0;
@@ -60,7 +72,7 @@ export async function runFullEval(datasetId: string, config: RunConfig, concurre
       question: ex.question,
       tools: [searchCodebase, readFile, listDirectory],
       ctx: { repositoryId: dataset.repositoryId, userId: 'eval' },
-      opts: { model: config.agentModel, maxIterations: config.maxIterations, totalTimeoutMs: 90_000 },
+      opts: { model: config.agentModel, maxIterations: config.maxIterations, totalTimeoutMs: 240_000 },
     });
     const latencyMs = Date.now() - start;
 
@@ -113,33 +125,41 @@ export async function runFullEval(datasetId: string, config: RunConfig, concurre
       costUsd,
     });
 
-    allResults.push({ retrieval: retrievalMetrics, judge: judgeScores });
-    console.log(`  [${i + 1}/${examples.length}] ${ex.question.slice(0, 60)}... · ${latencyMs}ms · $${costUsd.toFixed(4)}`);
+    console.log(`  [${i + 1}/${todo.length}] ${ex.question.slice(0, 60)}... · ${latencyMs}ms · $${costUsd.toFixed(4)}`);
    } catch (err) {
     // One example failing (rate limit, credit exhaustion, transient API error) must
     // not abort the whole batch and lose the run summary. Record + continue.
     failed++;
-    console.warn(`  [${i + 1}/${examples.length}] FAILED ${ex.id}: ${err instanceof Error ? err.message : String(err)}`);
+    console.warn(`  [${i + 1}/${todo.length}] FAILED ${ex.id}: ${err instanceof Error ? err.message : String(err)}`);
    }
   })));
 
-  if (failed > 0) console.warn(`\n${failed}/${examples.length} examples failed and were skipped.`);
-  if (allResults.length === 0) throw new Error('All examples failed — no results to summarize.');
+  if (failed > 0) console.warn(`\n${failed}/${todo.length} examples failed and were skipped.`);
 
-  // Aggregate and update run summary
-  const retrievalAgg = aggregateRetrievalMetrics(allResults.map((r) => r.retrieval));
-  const judgeAgg = aggregateJudgeScores(allResults.map((r) => r.judge).filter((j): j is NonNullable<typeof j> => Boolean(j)));
-  const latencies = await db.select({ latencyMs: evalResults.latencyMs, costUsd: evalResults.costUsd })
-    .from(evalResults).where(eq(evalResults.runId, run.id));
+  // Aggregate over ALL persisted results for this run (resume-safe: combines prior + new).
+  const persisted = await db.select({
+    retrievalMetrics: evalResults.retrievalMetrics,
+    judgeScores: evalResults.judgeScores,
+    latencyMs: evalResults.latencyMs,
+    costUsd: evalResults.costUsd,
+  }).from(evalResults).where(eq(evalResults.runId, run.id));
+  if (persisted.length === 0) throw new Error('No results to summarize (all examples failed).');
+
+  const retrievalAgg = aggregateRetrievalMetrics(
+    persisted.map((r) => r.retrievalMetrics as ReturnType<typeof computeRetrievalMetrics>),
+  );
+  const judgeAgg = aggregateJudgeScores(
+    persisted.map((r) => r.judgeScores).filter((j): j is NonNullable<typeof j> => Boolean(j)) as Awaited<ReturnType<typeof judgeAnswer>>[],
+  );
 
   const summary = {
     retrieval: retrievalAgg,
     judge: judgeAgg,
-    latency_p50_ms: percentile(latencies.map((l) => l.latencyMs ?? 0), 0.5),
-    latency_p95_ms: percentile(latencies.map((l) => l.latencyMs ?? 0), 0.95),
-    cost_per_query_usd: latencies.reduce((s, l) => s + (l.costUsd ?? 0), 0) / latencies.length,
-    total_cost_usd: latencies.reduce((s, l) => s + (l.costUsd ?? 0), 0),
-    completed: allResults.length,
+    latency_p50_ms: percentile(persisted.map((l) => l.latencyMs ?? 0), 0.5),
+    latency_p95_ms: percentile(persisted.map((l) => l.latencyMs ?? 0), 0.95),
+    cost_per_query_usd: persisted.reduce((s, l) => s + (l.costUsd ?? 0), 0) / persisted.length,
+    total_cost_usd: persisted.reduce((s, l) => s + (l.costUsd ?? 0), 0),
+    completed: persisted.length,
     failed,
   };
 

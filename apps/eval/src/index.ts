@@ -140,6 +140,7 @@ program
   .option('-k, --top-k <n>', 'final results', '10')
   .option('--rerank-k <n>', 'rerank top-k', '5')
   .option('--no-judge', 'skip LLM judge (faster, cheaper)')
+  .option('--resume <runId>', 'continue an existing run, skipping examples it already has results for')
   .action(async (datasetId, name, o) => {
     const config = {
       name,
@@ -147,10 +148,10 @@ program
       topK: Number(o.topK),
       rerankTopK: Number(o.rerankK),
       agentModel: 'claude-sonnet-4-6',
-      maxIterations: 10,
+      maxIterations: 15,
       judgeEnabled: o.judge !== false,
     };
-    const runId = await runFullEval(datasetId, config);
+    const runId = await runFullEval(datasetId, config, 3, o.resume);
     console.log(`\nRun ID: ${runId}`);
     process.exit(0);
   });
