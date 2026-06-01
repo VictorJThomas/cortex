@@ -11,7 +11,9 @@ const COST_PER_CACHED_INPUT_MTOK = 0.30;
 const COST_PER_OUTPUT_MTOK = 15.0;
 
 function computeCost(tokensIn: number, cacheRead: number, tokensOut: number): number {
-  const uncachedIn = tokensIn - cacheRead;
+  // Anthropic usage.input_tokens already EXCLUDES cache-read tokens — they are
+  // billed separately at the cached rate. Do NOT subtract cacheRead again.
+  const uncachedIn = tokensIn;
   return (
     (uncachedIn / 1_000_000) * COST_PER_INPUT_MTOK +
     (cacheRead / 1_000_000) * COST_PER_CACHED_INPUT_MTOK +
@@ -72,7 +74,7 @@ export async function runFullEval(datasetId: string, config: RunConfig, concurre
       question: ex.question,
       tools: [searchCodebase, readFile, listDirectory],
       ctx: { repositoryId: dataset.repositoryId, userId: 'eval' },
-      opts: { model: config.agentModel, maxIterations: config.maxIterations, totalTimeoutMs: 240_000 },
+      opts: { model: config.agentModel, maxIterations: config.maxIterations, totalTimeoutMs: 360_000 },
     });
     const latencyMs = Date.now() - start;
 

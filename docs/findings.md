@@ -1,13 +1,9 @@
 # Cortex: Retrieval & Generation Findings
 
-> **Status: TEMPLATE.** Numbers below are placeholders. Replace every `TODO`/
-> bracketed value with figures pulled from real `eval_runs.summary` rows after the
-> Day 5 experiments. Reference the actual run IDs so every claim is replicable via
-> `pnpm cortex:eval eval:run`.
-
-All measurements come from the `eval_runs` table; replicable via
-`pnpm cortex:eval eval:run <datasetId> <name> --mode <m> -k <n> --rerank-k <n>`.
-Dataset: ~50 examples per repo (Hono, FastAPI), human-curated + LLM-generated + verified.
+All measurements come from the `eval_runs` / `eval_results` tables; replicable via
+`pnpm cortex:eval eval:run <datasetId> <name> --mode <m> -k <n> --rerank-k <n>` and
+`eval:retrieval`. Dataset: 50 examples for Hono — 5 hand-seeded + 45 LLM-generated,
+all human-verified. Repo `03919ce1` (honojs/hono, 1585 chunks). Dataset `c6768b74`.
 
 ## How to read this doc
 
@@ -25,81 +21,118 @@ inside `search_codebase`, so the retrieval-config comparison comes from `eval:re
 
 ---
 
-## Headline numbers — Hono dataset (n=TODO)
+## Headline numbers — Hono dataset (n=50)
 
-Source runs: `eval:retrieval` per mode. Date: TODO.
+Retrieval ablation — `eval:retrieval`, k=10. Date: 2026-06-02.
 
-| Config                  | Recall@5 | Recall@10 | MRR  | Hit@5 | File@5 |
-|-------------------------|----------|-----------|------|-------|--------|
-| Full (hybrid + rerank)  | TODO%    | TODO%     | TODO | TODO% | TODO%  |
-| Hybrid only             | TODO%    | TODO%     | TODO | TODO% | TODO%  |
-| Vector only             | TODO%    | TODO%     | TODO | TODO% | TODO%  |
-| FTS only                | TODO%    | TODO%     | TODO | TODO% | TODO%  |
+| Config                  | Recall@5 | Recall@10 | MRR   | Hit@5 | File@5 |
+|-------------------------|----------|-----------|-------|-------|--------|
+| Full (hybrid + rerank)  | 96.0%    | 98.0%     | 0.913 | 89.0% | 98.0%  |
+| Hybrid only             | 94.0%    | 96.0%     | 0.864 | 85.7% | 98.0%  |
+| Vector only             | 96.0%    | 96.0%     | 0.891 | 87.7% | 98.0%  |
+| FTS only                | 2.0%     | 2.0%      | 0.010 | 2.0%  | 2.0%   |
 
-End-to-end answer quality — `eval:run` (baseline config), Hono:
+End-to-end answer quality — `eval:run`, baseline config (`--mode full -k 10 --rerank-k 5`), Hono:
 
-| Run name (run ID)              | Recall@5 | MRR  | Faithful | Relevant | Cite | p50    | p95    | $/q     |
-|--------------------------------|----------|------|----------|----------|------|--------|--------|---------|
-| baseline-hybrid-rerank (TODO)  | TODO%    | TODO | TODO     | TODO     | TODO | TODOms | TODOms | $TODO   |
+| Run name (run ID)                              | Recall@5 | MRR   | Faithful | Relevant | Cite | p50      | p95      | $/q      |
+|------------------------------------------------|----------|-------|----------|----------|------|----------|----------|----------|
+| baseline-hybrid-rerank (`9e4a91bc`)            | 92.0%    | 0.885 | 0.71     | 0.86     | 0.79 | 105.5s   | 402.8s   | $0.0754  |
+| └ same run, answered-only (n=43, see caveat)   | —        | —     | 0.83     | 1.00     | 0.92 | —        | —        | —        |
 
-> Reminder: at n=50, treat sub-5-point recall@5 deltas as noise. For borderline
-> differences, re-run the same config twice and compare intra-config variance before
-> declaring a winner.
+Total run cost: $3.77 over 50 examples.
+
+> **Caveat — 7/50 zero-scored answers.** Seven deep multi-hop "type-graph" questions
+> (e.g. *"What external utility types does the Hono types module import?"*, *"the difference
+> between `BodyRespond` and `TextRespond`"*) returned no answer: the agent crossed the
+> **cumulative** input-token budget (`maxInputTokens` = 200k in `loop.ts`, summed across
+> all turns) mid-traversal and emitted the generic "maximum iterations" placeholder, which
+> the judge correctly scored 0/0/0. This is a harness budget-config artifact, not the model
+> failing to answer — see "Where the system still struggles." The headline row includes the
+> zeros (honest aggregate); the answered-only row shows quality on the 43 that completed.
+
+> Reminder: at n=50, treat sub-5-point recall@5 deltas as noise. The vector↔full↔hybrid
+> recall@5 spread (94–96%) is within that noise band — do not over-read it.
+
+End-to-end recall@5 (92.0%) sits below the isolated full-pipeline recall@5 (96.0%) because
+`eval:run` measures retrieval against the *agent's own* search queries (reformulated from
+the question), not the golden question verbatim. The ~4-point gap is the cost of query
+reformulation, and it is small — the agent's rephrasings retrieve nearly as well as the
+original question.
 
 ---
 
-## Why hybrid (RRF) over vector-only
+## Why hybrid (RRF) did NOT beat vector here — and that's the honest result
 
-Vector-only lost ~TODO points of recall@5 vs. the full pipeline. The pattern in the
-misses was consistent: queries containing exact identifiers (e.g. `createMiddleware`,
-`Depends`) returned semantically-similar-but-wrong chunks first. RRF lets FTS rescue
-these exact-match cases without sacrificing vector recall on semantic queries.
+The textbook story is "hybrid > vector." **It does not hold on this dataset.** Hybrid
+*lost* to vector on both recall@5 (94% vs 96%) and MRR (0.864 vs 0.891).
 
-[Pull 2–3 concrete miss examples from the vector-only run-detail page and contrast
-with where hybrid recovered them.]
+Cause: this dataset is **semantic-heavy by construction.** The 50 questions are natural-
+language "how/why" questions; none are bare identifier lookups (`createMiddleware`,
+`Depends`). FTS scored a catastrophic **2% recall@5** — Postgres FTS tokenizes Hono's
+camelCase identifiers in ways that never line up with prose questions, so the lexical
+channel contributes almost pure noise. When RRF fuses a near-perfect vector ranking with
+a near-random FTS ranking, it can only *dilute* the good signal. Hence hybrid < vector.
 
-## Why rerank (Voyage rerank-2) earns its ~$TODO/q
+The honest takeaway: hybrid's advantage shows up only when the query distribution contains
+exact-identifier / symbol-lookup questions for FTS to win. Our dataset lacks them, so we
+should not claim a hybrid win we didn't earn. A fairer future dataset would add an
+"identifier lookup" question class to exercise the lexical channel.
 
-Adding rerank lifted recall@5 by ~TODO points and MRR by ~TODO. The MRR gain matters
-most: the agent reads the top-3 chunks far more deeply than the bottom-2, so a higher
-MRR means correct answers ranked higher = fewer wasted agent iterations.
+## Why rerank (Voyage rerank-2) still earns its place
 
-[If rerank does NOT win on every metric, say so — honesty beats narrative. Note the
-cost delta and whether the quality lift justifies it.]
+Rerank does **not** lift recall@5 here (96% either way — the right chunk was already in the
+candidate set). Its win is **ranking quality**: it lifts MRR 0.891 → 0.913 and recall@10
+96% → 98%, and it *rescues hybrid from the FTS dilution above* (hybrid 0.864 MRR → full
+0.913). Higher MRR matters because the agent reads top-3 chunks far more deeply than the
+bottom-2: a correct chunk ranked #1 instead of #3 means fewer agent iterations, lower
+latency, lower cost. So rerank's value is "fewer wasted agent turns," not "finds more."
+
+Given rerank is cheap relative to agent tokens ($/q is dominated by Sonnet), the MRR lift
+justifies keeping it in the production `full` config.
 
 ## Where the system still struggles
 
-[Open the run-detail page, read the misses (recall@5 = 0), write 3 honest paragraphs.
-Look for clusters: cross-file synthesis questions, sparse/undocumented areas, questions
-whose answer lives in a chunk under the `length(content) > 200` generation floor, etc.]
+**Deep multi-hop type-graph questions (the 7 zero-scored above).** The clearest failure
+cluster is questions whose answer requires chasing a chain of TypeScript type definitions
+across many files (`BodyRespond` vs `TextRespond`, the external utility-type imports,
+`HonoRequest` param decoding). The agent fans out into many `read_file` calls, each
+appending the file to context, and the **cumulative** input-token counter crosses the 200k
+budget before it converges. It then bails with a generic placeholder. Two honest notes:
+(1) the failure is a budget/latency ceiling, not a reasoning failure — these questions
+*are* answerable with a larger budget, at higher cost and 6–7 min latency; (2) the placeholder
+message ("maximum iterations") is misleading — `loop.ts` emits the same text for timeout,
+abort, and token-budget breaks alike. Worth a distinct message per cause.
+
+**Latency tail.** p95 is 403s — driven entirely by the same deep-traversal questions. p50
+(106s) is the honest typical experience. The distribution is bimodal: shallow questions
+finish in ~1–2 min, deep ones run to the budget wall.
+
+**FTS-only is unusable standalone** on this codebase/query mix (2%). It is only useful as
+a minority channel inside RRF, and only when the query set contains lexical lookups.
 
 ## Cost vs. quality tradeoff
 
-| Config                  | Composite quality | $/q   |
-|-------------------------|-------------------|-------|
-| Full (hybrid + rerank)  | TODO              | $TODO |
-| Hybrid only             | TODO              | $TODO |
-| Vector only             | TODO              | $TODO |
-| FTS only                | TODO              | $TODO |
-
-[One paragraph: is the marginal quality worth the marginal cost at your scale? State
-the recommended production config and why.]
+Retrieval-layer cost (embeddings + rerank) is negligible next to the agent. The real cost
+lever is the agent's token budget on deep questions. The recommended production config is
+**`full` (hybrid + rerank)**: it ties vector on recall@5, wins on MRR/recall@10, and the
+rerank cost is rounding error against Sonnet agent tokens ($0.0754/q mean, agent-dominated).
+Hybrid-without-rerank is *not* recommended here — it strictly loses to both vector and full.
 
 ---
 
 ## Reproducibility
 
-Every run stamps `git_sha`. Commit before running so the SHA matches the evaluated tree
-(`gitSha` reports the last commit even with a dirty working tree).
+Every run stamps `git_sha`. Baseline run `9e4a91bc` was executed across commits up to
+`67f6e7d` (resilient runner) with the `computeCost` + budget fixes applied on top.
 
 ```bash
-# Baseline: current production config
-pnpm cortex:eval eval:run <hono-ds-id> "baseline-hybrid-rerank" --mode full -k 10 --rerank-k 5
-# Ablations
-pnpm cortex:eval eval:run <hono-ds-id> "no-rerank"   --mode hybrid -k 5
-pnpm cortex:eval eval:run <hono-ds-id> "vector-only" --mode vector -k 5
-pnpm cortex:eval eval:run <hono-ds-id> "fts-only"    --mode fts    -k 5
-pnpm cortex:eval eval:run <hono-ds-id> "wider-k20-rerank-5" --mode full -k 20 --rerank-k 5
+# Baseline: current production config (the headline e2e run)
+pnpm cortex:eval eval:run c6768b74-8a41-4f99-a24d-0d7efa03c56e "baseline-hybrid-rerank" --mode full -k 10 --rerank-k 5
+# Retrieval ablations (isolated layer, cheap — no agent/judge)
+pnpm cortex:eval eval:retrieval c6768b74-8a41-4f99-a24d-0d7efa03c56e --mode full   -k 10
+pnpm cortex:eval eval:retrieval c6768b74-8a41-4f99-a24d-0d7efa03c56e --mode hybrid -k 10
+pnpm cortex:eval eval:retrieval c6768b74-8a41-4f99-a24d-0d7efa03c56e --mode vector -k 10
+pnpm cortex:eval eval:retrieval c6768b74-8a41-4f99-a24d-0d7efa03c56e --mode fts    -k 10
 ```
 
-Run IDs: [paste from output; link to `/dashboard/evals/<id>`].
+Run detail: `/dashboard/evals/9e4a91bc-a3d5-4d9d-a9cd-64ffe1eaf744`.
