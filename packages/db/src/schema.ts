@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, timestamp, integer, primaryKey, index, uniqueIndex, customType, jsonb } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, timestamp, integer, primaryKey, index, uniqueIndex, customType, jsonb, doublePrecision } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
 
 // Auth.js tables — names match Auth.js DrizzleAdapter expectations
@@ -170,4 +170,58 @@ export const messages = pgTable('messages', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => ({
   convIdx: index('messages_conv_idx').on(table.conversationId, table.createdAt),
+}));
+
+// Eval harness tables (Week 6)
+export const evalDatasets = pgTable('eval_datasets', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  repositoryId: uuid('repository_id').notNull().references(() => repositories.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  description: text('description'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+}, (t) => ({ repoIdx: index('eval_datasets_repo_idx').on(t.repositoryId) }));
+
+export const evalExamples = pgTable('eval_examples', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  datasetId: uuid('dataset_id').notNull().references(() => evalDatasets.id, { onDelete: 'cascade' }),
+  question: text('question').notNull(),
+  referenceAnswer: text('reference_answer'),
+  goldenChunkIds: uuid('golden_chunk_ids').array(),
+  goldenFiles: text('golden_files').array(),
+  tags: text('tags').array(),
+  difficulty: text('difficulty'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+}, (t) => ({ datasetIdx: index('eval_examples_dataset_idx').on(t.datasetId) }));
+
+export const evalRuns = pgTable('eval_runs', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  datasetId: uuid('dataset_id').notNull().references(() => evalDatasets.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  config: jsonb('config').notNull(),
+  gitSha: text('git_sha'),
+  startedAt: timestamp('started_at').defaultNow().notNull(),
+  finishedAt: timestamp('finished_at'),
+  exampleCount: integer('example_count'),
+  summary: jsonb('summary'),
+}, (t) => ({ datasetIdx: index('eval_runs_dataset_idx').on(t.datasetId) }));
+
+export const evalResults = pgTable('eval_results', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  runId: uuid('run_id').notNull().references(() => evalRuns.id, { onDelete: 'cascade' }),
+  exampleId: uuid('example_id').notNull().references(() => evalExamples.id, { onDelete: 'cascade' }),
+  retrievedChunkIds: uuid('retrieved_chunk_ids').array(),
+  retrievalMetrics: jsonb('retrieval_metrics'),
+  answer: text('answer'),
+  trace: jsonb('trace'),
+  judgeScores: jsonb('judge_scores'),
+  latencyMs: integer('latency_ms'),
+  retrievalLatencyMs: integer('retrieval_latency_ms'),
+  tokensIn: integer('tokens_in'),
+  tokensOut: integer('tokens_out'),
+  cacheReadTokens: integer('cache_read_tokens'),
+  costUsd: doublePrecision('cost_usd'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+}, (t) => ({
+  runIdx: index('eval_results_run_idx').on(t.runId),
+  exampleIdx: index('eval_results_example_idx').on(t.exampleId),
 }));

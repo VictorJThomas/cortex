@@ -86,6 +86,34 @@ importers:
         specifier: ^5
         version: 5.9.3
 
+  apps/eval:
+    dependencies:
+      '@cortex/agent':
+        specifier: workspace:*
+        version: link:../../packages/agent
+      '@cortex/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@cortex/evals':
+        specifier: workspace:*
+        version: link:../../packages/evals
+      commander:
+        specifier: ^12.1.0
+        version: 12.1.0
+      p-limit:
+        specifier: ^6.1.0
+        version: 6.2.0
+    devDependencies:
+      '@types/node':
+        specifier: ^20
+        version: 20.19.41
+      tsx:
+        specifier: ^4.22.3
+        version: 4.22.3
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+
   apps/web:
     dependencies:
       '@auth/drizzle-adapter':
@@ -242,6 +270,34 @@ importers:
       '@cortex/db':
         specifier: workspace:*
         version: link:../db
+      p-limit:
+        specifier: ^6.1.0
+        version: 6.2.0
+      p-retry:
+        specifier: ^6.2.0
+        version: 6.2.1
+    devDependencies:
+      '@types/node':
+        specifier: ^20
+        version: 20.19.41
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+
+  packages/evals:
+    dependencies:
+      '@anthropic-ai/sdk':
+        specifier: ^0.32.0
+        version: 0.32.1
+      '@cortex/agent':
+        specifier: workspace:*
+        version: link:../agent
+      '@cortex/db':
+        specifier: workspace:*
+        version: link:../db
+      '@cortex/embeddings':
+        specifier: workspace:*
+        version: link:../embeddings
       p-limit:
         specifier: ^6.1.0
         version: 6.2.0
