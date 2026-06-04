@@ -1,7 +1,8 @@
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { logger } from 'hono/logger';
+import { createLogger } from '@cortex/shared/logger';
+import { observability } from './middleware/observability';
 import { health } from './routes/health';
 import { me } from './routes/me';
 import { repos } from './routes/repositories';
@@ -11,6 +12,11 @@ import { agentRoute } from './routes/agent';
 import { conversationsRoute } from './routes/conversations';
 import { chatStream } from './routes/chat-stream';
 import { evalsRoute } from './routes/evals';
+import { workspacesRoute } from './routes/workspaces';
+
+// Fail loudly at boot if any secret is missing — no dev fallbacks in prod.
+const REQUIRED = ['DATABASE_URL', 'REDIS_URL', 'AUTH_SECRET', 'ANTHROPIC_API_KEY', 'VOYAGE_API_KEY', 'AUTH_GITHUB_ID', 'AUTH_GITHUB_SECRET'];
+for (const k of REQUIRED) if (!process.env[k]) throw new Error(`Missing required env var: ${k}`);
 
 const app = new Hono();
 
@@ -21,7 +27,8 @@ const allowedOrigins = (process.env.WEB_URL ?? 'http://localhost:3000')
   .map((o) => o.trim().replace(/\/$/, ''))
   .filter(Boolean);
 
-app.use('*', logger());
+// observability MUST be first so even rejected/erroring requests are logged.
+app.use('*', observability);
 app.use(
   '*',
   cors({
@@ -30,6 +37,8 @@ app.use(
       return allowedOrigins.includes(origin) ? origin : null;
     },
     credentials: true,
+    allowHeaders: ['Content-Type', 'X-Request-Id'],
+    exposeHeaders: ['X-Request-Id', 'X-RateLimit-Limit', 'X-RateLimit-Remaining'],
   })
 );
 
@@ -42,8 +51,10 @@ app.route('/agent', agentRoute);
 app.route('/conversations', conversationsRoute);
 app.route('/chat/stream', chatStream);
 app.route('/evals', evalsRoute);
+app.route('/workspaces', workspacesRoute);
 
 const port = Number(process.env.PORT ?? process.env.API_PORT ?? 3001);
-console.log(`Cortex API listening on :${port}`);
+const log = createLogger('cortex-api');
+log.info({ port }, 'Cortex API listening');
 
 serve({ fetch: app.fetch, port });

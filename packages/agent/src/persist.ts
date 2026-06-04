@@ -57,7 +57,7 @@ export async function saveTurn({
 }
 
 export async function saveStreamedTurn({
-  conversationId, repositoryId, userId, question, answer, trace, usage, latencyMs,
+  conversationId, repositoryId, userId, question, answer, trace, usage, latencyMs, model,
 }: {
   conversationId?: string;
   repositoryId: string;
@@ -67,6 +67,7 @@ export async function saveStreamedTurn({
   trace: TraceEvent[];
   usage: AgentUsage;
   latencyMs: number;
+  model?: string;
 }): Promise<string> {
   let convId = conversationId;
   if (!convId) {
@@ -80,7 +81,7 @@ export async function saveStreamedTurn({
 
   await db.insert(messages).values({ conversationId: convId, role: 'user', content: question });
   await db.insert(messages).values({
-    conversationId: convId, role: 'assistant', content: answer, trace,
+    conversationId: convId, role: 'assistant', content: answer, trace, model,
     retrievedChunkIds: extractRetrievedChunkIds(trace),
     inputTokens: usage.totalInputTokens,
     outputTokens: usage.totalOutputTokens,

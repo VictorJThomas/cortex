@@ -8,6 +8,9 @@ export const users = pgTable('users', {
   email: text('email').unique().notNull(),
   emailVerified: timestamp('email_verified', { mode: 'date' }),
   image: text('image'),
+  // Last workspace the user selected. Plain uuid (no FK) to avoid circular
+  // table-ordering; membership is validated at read time in requireAuth.
+  activeWorkspaceId: uuid('active_workspace_id'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -59,6 +62,18 @@ export const workspaceMembers = pgTable('workspace_members', {
   joinedAt: timestamp('joined_at').defaultNow().notNull(),
 }, (table) => ({
   compoundKey: primaryKey({ columns: [table.workspaceId, table.userId] }),
+}));
+
+// Per-workspace daily spend + request tally. PK is (workspaceId, day) so each
+// UTC day upserts a single row. `day` is a 'YYYY-MM-DD' text key.
+export const workspaceUsage = pgTable('workspace_usage', {
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  day: text('day').notNull(), // UTC 'YYYY-MM-DD'
+  costUsd: doublePrecision('cost_usd').notNull().default(0),
+  requestCount: integer('request_count').notNull().default(0),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (table) => ({
+  compoundKey: primaryKey({ columns: [table.workspaceId, table.day] }),
 }));
 
 // Relations (for type-safe joins later)
@@ -159,6 +174,7 @@ export const messages = pgTable('messages', {
   conversationId: uuid('conversation_id').notNull().references(() => conversations.id, { onDelete: 'cascade' }),
   role: text('role').notNull(), // 'user' | 'assistant'
   content: text('content').notNull(),
+  model: text('model'), // pricing/model id for assistant turns (e.g. 'deepseek-chat')
   trace: jsonb('trace'),
   retrievedChunkIds: uuid('retrieved_chunk_ids').array(),
   inputTokens: integer('input_tokens'),

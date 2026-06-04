@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { PROXY_BASE } from '@/lib/api';
+import { EmptyState } from '@/components/empty';
 
 type RunRow = {
   run: {
@@ -74,7 +75,9 @@ export default function EvalsPage() {
           ))}
         </tbody>
       </table>
-      {runs.length === 0 && !error && <p className="text-sm text-gray-500 mt-4">No runs yet.</p>}
+      {runs.length === 0 && !error && (
+        <EmptyState title="No eval runs yet" message="Run your first eval from the CLI to see retrieval and judge metrics here." />
+      )}
     </main>
   );
 }

@@ -12,3 +12,44 @@ body {
 
 @keyframes spin-slow { to { transform: rotate(360deg); } }
 .animate-spin-slow { animation: spin-slow 1.5s linear infinite; }
+
+/* Markdown answer styling (react-markdown output) */
+.cortex-md > :first-child { margin-top: 0; }
+.cortex-md > :last-child { margin-bottom: 0; }
+.cortex-md p { margin: 0.5rem 0; }
+.cortex-md h1, .cortex-md h2, .cortex-md h3, .cortex-md h4 {
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 1rem 0 0.5rem;
+}
+.cortex-md h1 { font-size: 1.3rem; }
+.cortex-md h2 { font-size: 1.15rem; }
+.cortex-md h3 { font-size: 1.05rem; }
+.cortex-md ul, .cortex-md ol { margin: 0.5rem 0; padding-left: 1.4rem; }
+.cortex-md ul { list-style: disc; }
+.cortex-md ol { list-style: decimal; }
+.cortex-md li { margin: 0.2rem 0; }
+.cortex-md li > ul, .cortex-md li > ol { margin: 0.2rem 0; }
+.cortex-md a { word-break: break-word; }
+.cortex-md blockquote {
+  border-left: 3px solid #e5e7eb;
+  padding-left: 0.75rem;
+  color: #6b7280;
+  margin: 0.5rem 0;
+}
+.cortex-md pre {
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  overflow-x: auto;
+  margin: 0.6rem 0;
+  font-size: 0.85em;
+  line-height: 1.5;
+}
+.cortex-md pre code { background: none; padding: 0; color: inherit; font-size: inherit; }
+.cortex-md hr { border: 0; border-top: 1px solid #e5e7eb; margin: 1rem 0; }
+.cortex-md table { border-collapse: collapse; margin: 0.6rem 0; font-size: 0.9em; display: block; overflow-x: auto; }
+.cortex-md th, .cortex-md td { border: 1px solid #e5e7eb; padding: 0.35rem 0.6rem; text-align: left; }
+.cortex-md th { background: #f9fafb; font-weight: 600; }
+.cortex-md strong { font-weight: 600; }

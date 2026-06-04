@@ -11,13 +11,25 @@ export type ToolCall = {
   latencyMs?: number;
 };
 
+export type MessageUsage = {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  iterations: number;
+  latencyMs: number;
+};
+
 export type ChatMessage = {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   toolCalls?: ToolCall[];
   streaming?: boolean;
+  usage?: MessageUsage;
+  model?: string;
 };
+
+export type Provider = 'anthropic' | 'deepseek';
 
 export function useCortexChat(repositoryId: string, initialConversationId?: string) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -26,7 +38,7 @@ export function useCortexChat(repositoryId: string, initialConversationId?: stri
   const conversationId = useRef<string | undefined>(initialConversationId);
   const abortRef = useRef<AbortController | null>(null);
 
-  const send = useCallback(async (question: string) => {
+  const send = useCallback(async (question: string, provider: Provider = 'anthropic') => {
     setError(null);
     setIsStreaming(true);
 
@@ -43,9 +55,17 @@ export function useCortexChat(repositoryId: string, initialConversationId?: stri
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ repositoryId, question, conversationId: conversationId.current }),
+        body: JSON.stringify({ repositoryId, question, conversationId: conversationId.current, provider }),
         signal: abort.signal,
       });
+      if (res.status === 401) { window.location.href = '/'; return; }
+      if (res.status === 402) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.error ?? 'Daily spending cap reached. Try again tomorrow.');
+      }
+      if (res.status === 429) {
+        throw new Error('Too many requests — please slow down and retry in a moment.');
+      }
       if (!res.ok || !res.body) throw new Error(`Stream failed: ${res.status}`);
 
       const reader = res.body.getReader();
@@ -73,6 +93,9 @@ export function useCortexChat(repositoryId: string, initialConversationId?: stri
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
         // user-initiated stop
+      } else if (err instanceof TypeError) {
+        // fetch threw → network/offline
+        setError("Couldn't reach Cortex. Check your connection and try again.");
       } else {
         setError(err instanceof Error ? err.message : String(err));
       }
@@ -106,7 +129,19 @@ export function useCortexChat(repositoryId: string, initialConversationId?: stri
             };
           case 'done':
             conversationId.current = ev.conversationId;
-            return msg;
+            return {
+              ...msg,
+              model: ev.model ?? msg.model,
+              usage: ev.usage
+                ? {
+                    inputTokens: ev.usage.totalInputTokens,
+                    outputTokens: ev.usage.totalOutputTokens,
+                    cacheReadTokens: ev.usage.cacheReadTokens,
+                    iterations: ev.usage.iterations,
+                    latencyMs: ev.latencyMs ?? 0,
+                  }
+                : msg.usage,
+            };
           default:
             return msg;
         }

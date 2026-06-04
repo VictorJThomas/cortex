@@ -12,6 +12,7 @@
     "@cortex/db": "workspace:*",
     "@cortex/embeddings": "workspace:*",
     "@cortex/agent": "workspace:*",
+    "@cortex/shared": "workspace:*",
     "@anthropic-ai/sdk": "^0.32.0",
     "p-limit": "^6.1.0",
     "p-retry": "^6.2.0"

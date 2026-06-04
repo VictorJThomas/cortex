@@ -1,13 +1,35 @@
 import { Hono } from 'hono';
 import { db, sql } from '@cortex/db';
+import { redis } from '../lib/redis';
 
 export const health = new Hono();
 
-health.get('/', async (c) => {
+type Check = { ok: true; latencyMs: number } | { ok: false; error: string };
+
+async function timed(fn: () => Promise<unknown>): Promise<Check> {
+  const start = Date.now();
   try {
-    await db.execute(sql`SELECT 1`);
-    return c.json({ status: 'ok', db: 'connected', ts: new Date().toISOString() });
+    await fn();
+    return { ok: true, latencyMs: Date.now() - start };
   } catch (err) {
-    return c.json({ status: 'error', message: String(err) }, 500);
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
+}
+
+health.get('/', async (c) => {
+  const [dbCheck, redisCheck] = await Promise.all([
+    timed(() => db.execute(sql`SELECT 1`)),
+    timed(() => redis.ping()),
+  ]);
+
+  const ok = dbCheck.ok && redisCheck.ok;
+  return c.json(
+    {
+      ok,
+      checks: { db: dbCheck, redis: redisCheck },
+      version: process.env.GIT_SHA ?? 'unknown',
+      ts: new Date().toISOString(),
+    },
+    ok ? 200 : 503,
+  );
 });

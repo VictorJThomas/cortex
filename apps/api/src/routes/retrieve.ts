@@ -4,11 +4,13 @@ import { z } from 'zod';
 import { db, repositories, workspaceMembers, eq, and } from '@cortex/db';
 import { retrieve, vectorSearch, ftsSearch, hybridSearch, VoyageClient } from '@cortex/embeddings';
 import { requireAuth, type AuthVariables } from '../middleware/auth';
+import { rateLimit } from '../middleware/rate-limit';
 
 const voyage = new VoyageClient(process.env.VOYAGE_API_KEY!);
 
 export const retrieveRoute = new Hono<AuthVariables>();
 retrieveRoute.use('*', requireAuth);
+retrieveRoute.use('*', rateLimit({ name: 'retrieve', windowSeconds: 60, maxRequests: 60 }));
 
 const bodySchema = z.object({
   repositoryId: z.string().uuid(),
