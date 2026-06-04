@@ -39,3 +39,13 @@ export const ingestionQueue = new Queue<IngestionJobData>(INGESTION_QUEUE, {
 export const ingestionQueueEvents = new QueueEvents(INGESTION_QUEUE, {
   connection: redisConnection,
 });
+
+export type EmbedJobData = {
+  repositoryId: string;
+};
+
+export const EMBED_QUEUE = 'embed';
+
+export const embedQueue = new Queue<EmbedJobData>(EMBED_QUEUE, {
+  connection: redisConnection,
+});

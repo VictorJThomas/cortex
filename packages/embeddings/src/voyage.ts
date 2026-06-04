@@ -1,4 +1,4 @@
-import pRetry from 'p-retry';
+import pRetry, { AbortError } from 'p-retry';
 
 export type EmbedInputType = 'query' | 'document';
 
@@ -28,11 +28,18 @@ const VOYAGE_RERANK_URL = 'https://api.voyageai.com/v1/rerank';
 const EMBED_MODEL = 'voyage-code-3';
 const RERANK_MODEL = 'rerank-2';
 const EMBED_DIM = 1024;
-const MAX_BATCH_TOKENS = 120_000;
+// Voyage's hard limit is 120k tokens/batch. estimateTokens is only an estimate,
+// so we pack to a lower budget for headroom and rely on adaptive splitting
+// (see embedBatch) to recover when an estimate still runs over the real limit.
+const MAX_BATCH_TOKENS = 100_000;
 const MAX_BATCH_SIZE = 128;
 
 export function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 4);
+  return Math.ceil(text.length / 3);
+}
+
+function isTokenLimitError(err: unknown): boolean {
+  return err instanceof Error && /max allowed tokens/i.test(err.message);
 }
 
 export function packBatches(
@@ -69,11 +76,20 @@ export class VoyageClient {
     if (texts.length === 0) return [];
 
     const batches = packBatches(texts);
-    const results: number[][] = new Array(texts.length);
-    let globalIdx = 0;
-
+    const results: number[][] = [];
     for (const batch of batches) {
-      const batchStart = globalIdx;
+      const embeddings = await this.embedBatch(batch, inputType);
+      results.push(...embeddings);
+    }
+    return results;
+  }
+
+  // Embeds a single batch, returning embeddings aligned to the input order.
+  // If Voyage rejects the batch for exceeding its token limit (our estimate ran
+  // over the real count), the batch is split in half and each half retried —
+  // guaranteeing forward progress regardless of estimation accuracy.
+  private async embedBatch(batch: string[], inputType: EmbedInputType): Promise<number[][]> {
+    try {
       const data = await pRetry(
         async () => {
           const res = await fetch(VOYAGE_EMBED_URL, {
@@ -90,23 +106,38 @@ export class VoyageClient {
           });
           if (!res.ok) {
             const err = await res.text();
-            throw new Error(`Voyage embed ${res.status}: ${err}`);
+            const error = new Error(`Voyage embed ${res.status}: ${err}`);
+            // Token-limit failures are deterministic — retrying the same batch
+            // is pointless. Abort fast so we fall through to splitting.
+            if (res.status === 400 && /max allowed tokens/i.test(err)) {
+              throw new AbortError(error);
+            }
+            throw error;
           }
           return res.json() as Promise<EmbedResponse>;
         },
         { retries: 3, minTimeout: 1000, factor: 2 },
       );
 
+      const out: number[][] = new Array(batch.length);
       for (const item of data.data) {
         if (item.embedding.length !== EMBED_DIM) {
           throw new Error(`Expected ${EMBED_DIM}-dim embedding, got ${item.embedding.length}`);
         }
-        results[batchStart + item.index] = item.embedding;
+        out[item.index] = item.embedding;
       }
-      globalIdx += batch.length;
+      return out;
+    } catch (err) {
+      if (batch.length > 1 && isTokenLimitError(err)) {
+        const mid = Math.floor(batch.length / 2);
+        const [left, right] = await Promise.all([
+          this.embedBatch(batch.slice(0, mid), inputType),
+          this.embedBatch(batch.slice(mid), inputType),
+        ]);
+        return [...left, ...right];
+      }
+      throw err;
     }
-
-    return results;
   }
 
   async rerank(

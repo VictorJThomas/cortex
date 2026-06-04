@@ -39,6 +39,14 @@ export function RepoList({ repositories }: { repositories: Repo[] }) {
     return () => clearInterval(interval);
   }, [repos]);
 
+  function handleRetry(repoId: string) {
+    setRepos((prev) =>
+      prev.map((r) =>
+        r.id === repoId ? { ...r, status: 'embedding', statusMessage: 'Retrying embedding...' } : r,
+      ),
+    );
+  }
+
   if (repos.length === 0) {
     return <p className="text-gray-500">No repositories yet.</p>;
   }
@@ -46,18 +54,19 @@ export function RepoList({ repositories }: { repositories: Repo[] }) {
   return (
     <div className="space-y-2">
       {repos.map((repo) => (
-        <RepoRow key={repo.id} repo={repo} />
+        <RepoRow key={repo.id} repo={repo} onRetry={handleRetry} />
       ))}
     </div>
   );
 }
 
-function RepoRow({ repo }: { repo: Repo }) {
+function RepoRow({ repo, onRetry }: { repo: Repo; onRetry: (id: string) => void }) {
   const isTerminal = TERMINAL.has(repo.status);
   const isPending = repo.status === 'pending';
   const [stuckPolls, setStuckPolls] = useState(0);
   const prevMessage = useRef(repo.statusMessage);
   const [flash, setFlash] = useState(false);
+  const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
     if (isTerminal) return;
@@ -70,6 +79,21 @@ function RepoRow({ repo }: { repo: Repo }) {
       setStuckPolls((n) => n + 1);
     }
   }, [repo.statusMessage, repo.status, isTerminal]);
+
+  async function handleRetryClick() {
+    setRetrying(true);
+    try {
+      const res = await fetch(`${PROXY_BASE}/repositories/${repo.id}/retry-embedding`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      if (res.ok) {
+        onRetry(repo.id);
+      }
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   return (
     <div className={`p-4 border rounded-md transition-colors ${flash ? 'bg-blue-50' : ''}`}>
@@ -97,7 +121,16 @@ function RepoRow({ repo }: { repo: Repo }) {
           )}
         </div>
 
-        <div className="ml-4 flex-shrink-0">
+        <div className="ml-4 flex-shrink-0 flex items-center gap-2">
+          {repo.status === 'failed' && (
+            <button
+              onClick={handleRetryClick}
+              disabled={retrying}
+              className="text-xs px-2 py-1 rounded border border-red-300 text-red-600 hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {retrying ? 'Queuing…' : 'Retry embedding'}
+            </button>
+          )}
           <StatusBadge status={repo.status} />
         </div>
       </div>

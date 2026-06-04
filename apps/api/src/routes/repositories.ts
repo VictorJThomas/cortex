@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { zValidator } from '@hono/zod-validator';
 import { db, repositories, workspaces, workspaceMembers, ingestionJobs, accounts, eq, and, sql } from '@cortex/db';
 import { desc } from 'drizzle-orm';
-import { ingestionQueue } from '@cortex/queue';
+import { ingestionQueue, embedQueue } from '@cortex/queue';
 import { requireAuth, type AuthVariables } from '../middleware/auth';
 
 export const repos = new Hono<AuthVariables>();
@@ -88,6 +88,30 @@ repos.post('/', zValidator('json', createSchema), async (c) => {
   });
 
   return c.json({ repository: repo }, 201);
+});
+
+repos.post('/:id/retry-embedding', async (c) => {
+  const user = c.get('user');
+  const id = c.req.param('id');
+  const workspace = await getUserWorkspace(user.id);
+  if (!workspace) return c.json({ error: 'Not found' }, 404);
+
+  const [repo] = await db
+    .select()
+    .from(repositories)
+    .where(and(eq(repositories.id, id), eq(repositories.workspaceId, workspace.id)))
+    .limit(1);
+
+  if (!repo) return c.json({ error: 'Not found' }, 404);
+  if (repo.status !== 'failed') return c.json({ error: 'Repository is not in failed state' }, 400);
+
+  await db.update(repositories)
+    .set({ status: 'embedding', statusMessage: 'Retrying embedding...' })
+    .where(eq(repositories.id, id));
+
+  await embedQueue.add('embed', { repositoryId: id });
+
+  return c.json({ ok: true });
 });
 
 repos.get('/:id', async (c) => {
