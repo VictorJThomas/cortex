@@ -24,7 +24,9 @@ export function ConversationSidebar({ repositoryId, activeId }: { repositoryId: 
         New chat
       </Link>
       <div className="space-y-1">
-        {convs.map((c) => (
+        {convs.length === 0 ? (
+          <p className="px-2 py-4 text-xs text-gray-400 text-center">No conversations yet.</p>
+        ) : convs.map((c) => (
           <Link
             key={c.id}
             href={`/dashboard/repositories/${repositoryId}/chat?conversation=${c.id}`}

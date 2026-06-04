@@ -2,6 +2,8 @@ import { auth, signOut } from '@/lib/auth';
 import { redirect } from 'next/navigation';
 import { AddRepoForm } from './add-repo-form';
 import { RepoList } from './repo-list';
+import { WorkspaceSwitcher } from '@/components/workspace-switcher';
+import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { SERVER_API_URL } from '@/lib/api';
 
@@ -32,6 +34,8 @@ export default async function Dashboard() {
       <header className="flex justify-between items-center mb-12">
         <h1 className="text-2xl font-semibold">Cortex</h1>
         <div className="flex items-center gap-4">
+          <WorkspaceSwitcher />
+          <Link href="/dashboard/usage" className="text-sm text-gray-600 hover:text-black underline">Usage</Link>
           <span className="text-sm text-gray-600">{session?.user?.email}</span>
           <form
             action={async () => {

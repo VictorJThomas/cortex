@@ -19,5 +19,5 @@ export type StreamEvent =
   | { type: 'text_delta'; text: string }
   | { type: 'tool_call_start'; toolUseId: string; toolName: string; input: unknown }
   | { type: 'tool_call_end'; toolUseId: string; toolName: string; summary: ToolSummary; isError: boolean; latencyMs: number }
-  | { type: 'done'; usage: AgentUsage; conversationId: string }
+  | { type: 'done'; usage: AgentUsage; latencyMs?: number; model?: string; conversationId: string }
   | { type: 'error'; message: string };

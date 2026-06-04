@@ -5,6 +5,7 @@ import { db, repositories, workspaces, workspaceMembers, ingestionJobs, accounts
 import { desc } from 'drizzle-orm';
 import { ingestionQueue, embedQueue } from '@cortex/queue';
 import { requireAuth, type AuthVariables } from '../middleware/auth';
+import { rateLimit } from '../middleware/rate-limit';
 
 export const repos = new Hono<AuthVariables>();
 repos.use('*', requireAuth);
@@ -43,7 +44,7 @@ const createSchema = z.object({
   githubUrl: z.string().url(),
 });
 
-repos.post('/', zValidator('json', createSchema), async (c) => {
+repos.post('/', rateLimit({ name: 'repo-create', windowSeconds: 3600, maxRequests: 5 }), zValidator('json', createSchema), async (c) => {
   const user = c.get('user');
   const { githubUrl } = c.req.valid('json');
   const parsed = parseGithubUrl(githubUrl);
@@ -112,6 +113,28 @@ repos.post('/:id/retry-embedding', async (c) => {
   await embedQueue.add('embed', { repositoryId: id });
 
   return c.json({ ok: true });
+});
+
+// Lightweight status poll for the ingestion UI. Authorized via membership join,
+// returns 404 (not 403) on no access to avoid leaking existence.
+repos.get('/:id/status', async (c) => {
+  const user = c.get('user');
+  const id = c.req.param('id');
+
+  const [row] = await db
+    .select({
+      status: repositories.status,
+      statusMessage: repositories.statusMessage,
+      fileCount: repositories.fileCount,
+      chunkCount: repositories.chunkCount,
+    })
+    .from(repositories)
+    .innerJoin(workspaceMembers, eq(repositories.workspaceId, workspaceMembers.workspaceId))
+    .where(and(eq(repositories.id, id), eq(workspaceMembers.userId, user.id)))
+    .limit(1);
+
+  if (!row) return c.json({ error: 'Not found' }, 404);
+  return c.json(row);
 });
 
 repos.get('/:id', async (c) => {

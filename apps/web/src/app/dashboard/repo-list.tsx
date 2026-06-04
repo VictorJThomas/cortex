@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { PROXY_BASE } from '@/lib/api';
 import Link from 'next/link';
+import { EmptyState } from '@/components/empty';
 
 type Repo = {
   id: string;
@@ -48,7 +49,12 @@ export function RepoList({ repositories }: { repositories: Repo[] }) {
   }
 
   if (repos.length === 0) {
-    return <p className="text-gray-500">No repositories yet.</p>;
+    return (
+      <EmptyState
+        title="No repositories yet"
+        message="Add a GitHub repository above to start asking questions about its code."
+      />
+    );
   }
 
   return (

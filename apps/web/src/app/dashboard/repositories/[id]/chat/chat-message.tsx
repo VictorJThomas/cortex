@@ -1,7 +1,8 @@
 'use client';
 import { useState } from 'react';
-import type { ChatMessage, ToolCall } from '@/lib/use-cortex-chat';
+import type { ChatMessage, ToolCall, MessageUsage } from '@/lib/use-cortex-chat';
 import { AnswerWithCitations } from './citations';
+import { computeCost, formatCost, pricingModelFor } from '@/lib/pricing';
 
 export function ChatMessageView({ message }: { message: ChatMessage }) {
   if (message.role === 'user') {
@@ -24,6 +25,28 @@ export function ChatMessageView({ message }: { message: ChatMessage }) {
       {message.streaming && !message.content && (
         <div className="text-gray-400 text-sm animate-pulse">Thinking…</div>
       )}
+      {!message.streaming && message.usage && <CostFooter usage={message.usage} model={message.model} />}
+    </div>
+  );
+}
+
+const MODEL_LABEL: Record<string, string> = {
+  'claude-sonnet-4-6': 'Claude',
+  'deepseek-v4-flash': 'DeepSeek',
+};
+
+function CostFooter({ usage, model }: { usage: MessageUsage; model?: string }) {
+  const pricingModel = pricingModelFor(model);
+  const cost = computeCost(usage.inputTokens, usage.cacheReadTokens, usage.outputTokens, pricingModel);
+  const totalIn = usage.inputTokens + usage.cacheReadTokens;
+  const cachePct = totalIn > 0 ? Math.round((usage.cacheReadTokens / totalIn) * 100) : 0;
+  return (
+    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-400 pt-1">
+      {model && <span>{MODEL_LABEL[pricingModel] ?? pricingModel}</span>}
+      <span>{formatCost(cost)}</span>
+      {usage.latencyMs > 0 && <span>{(usage.latencyMs / 1000).toFixed(1)}s</span>}
+      {usage.iterations > 0 && <span>{usage.iterations} {usage.iterations === 1 ? 'turn' : 'turns'}</span>}
+      {cachePct > 0 && <span>{cachePct}% cached</span>}
     </div>
   );
 }

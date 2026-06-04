@@ -1,6 +1,7 @@
-export { createClient, DEFAULT_MODEL, MAX_TOKENS_PER_TURN } from './client';
+export { createClient, createOpenAIClient, DEFAULT_MODEL, DEEPSEEK_MODEL, MAX_TOKENS_PER_TURN } from './client';
 export { SYSTEM_PROMPT } from './system-prompt';
 export { runAgent, streamAgent } from './loop';
+export { streamAgentOpenAI } from './loop-openai';
 export type { AgentOptions, AgentResult, TraceEvent } from './loop';
 export { searchCodebase } from './tools/search-codebase';
 export { readFile } from './tools/read-file';

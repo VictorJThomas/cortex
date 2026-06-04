@@ -2,24 +2,9 @@ import { db, evalDatasets, evalExamples, evalRuns, evalResults, eq } from '@cort
 import { runAgent, searchCodebase, readFile, listDirectory, extractRetrievedChunkIds } from '@cortex/agent';
 import { judgeAnswer, aggregateJudgeScores } from './judge';
 import { computeRetrievalMetrics, aggregateRetrievalMetrics } from './metrics';
+import { computeCost } from '@cortex/shared/pricing';
 import pLimit from 'p-limit';
 import { execSync } from 'node:child_process';
-
-// Pricing constants — claude-sonnet-4-6
-const COST_PER_INPUT_MTOK = 3.0;
-const COST_PER_CACHED_INPUT_MTOK = 0.30;
-const COST_PER_OUTPUT_MTOK = 15.0;
-
-function computeCost(tokensIn: number, cacheRead: number, tokensOut: number): number {
-  // Anthropic usage.input_tokens already EXCLUDES cache-read tokens — they are
-  // billed separately at the cached rate. Do NOT subtract cacheRead again.
-  const uncachedIn = tokensIn;
-  return (
-    (uncachedIn / 1_000_000) * COST_PER_INPUT_MTOK +
-    (cacheRead / 1_000_000) * COST_PER_CACHED_INPUT_MTOK +
-    (tokensOut / 1_000_000) * COST_PER_OUTPUT_MTOK
-  );
-}
 
 export type RunConfig = {
   name: string;

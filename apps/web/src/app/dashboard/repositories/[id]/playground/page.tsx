@@ -101,6 +101,11 @@ export default function PlaygroundPage() {
           </button>
         </div>
 
+        {!loading && Object.keys(results).length === 0 ? (
+          <div className="text-center text-sm text-gray-400 py-16">
+            Enter a query above to compare retrieval modes.
+          </div>
+        ) : (
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
           {MODES.map((mode) => {
             const r = results[mode];
@@ -152,6 +157,7 @@ export default function PlaygroundPage() {
             );
           })}
         </div>
+        )}
       </div>
     </main>
   );
