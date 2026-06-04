@@ -149,6 +149,7 @@ program
       rerankTopK: Number(o.rerankK),
       agentModel: 'claude-sonnet-4-6',
       maxIterations: 25,
+      maxInputTokens: 400_000,
       judgeEnabled: o.judge !== false,
     };
     const runId = await runFullEval(datasetId, config, 3, o.resume);

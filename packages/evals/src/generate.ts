@@ -83,10 +83,19 @@ ${c.content.slice(0, 2000)}`).join('\n\n');
     return [];
   }
 
+  // Coerce array fields: a model can emit a string/null where an array is expected,
+  // which crashes the drizzle array-column insert downstream. Normalize first.
+  const normalized = parsed.map((ex) => ({
+    ...ex,
+    golden_chunk_ids: Array.isArray(ex.golden_chunk_ids) ? ex.golden_chunk_ids : [],
+    golden_files: Array.isArray(ex.golden_files) ? ex.golden_files : [],
+    tags: Array.isArray(ex.tags) ? ex.tags : [],
+  }));
+
   // Validate: every golden_chunk_id must be in the provided batch
   const batchIds = new Set(batch.map((c) => c.id));
-  const validated = parsed.filter((ex) => {
-    const idsOk = ex.golden_chunk_ids?.every((id) => batchIds.has(id));
+  const validated = normalized.filter((ex) => {
+    const idsOk = ex.golden_chunk_ids.every((id) => batchIds.has(id));
     if (!idsOk) {
       console.warn(`[generate] dropping example with invalid chunk IDs: "${ex.question}"`);
       return false;

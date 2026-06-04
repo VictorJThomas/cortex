@@ -29,6 +29,7 @@ export type RunConfig = {
   rrfK?: number;
   agentModel: string;
   maxIterations: number;
+  maxInputTokens?: number;
   judgeEnabled: boolean;
 };
 
@@ -74,7 +75,7 @@ export async function runFullEval(datasetId: string, config: RunConfig, concurre
       question: ex.question,
       tools: [searchCodebase, readFile, listDirectory],
       ctx: { repositoryId: dataset.repositoryId, userId: 'eval' },
-      opts: { model: config.agentModel, maxIterations: config.maxIterations, totalTimeoutMs: 360_000 },
+      opts: { model: config.agentModel, maxIterations: config.maxIterations, totalTimeoutMs: 360_000, maxInputTokens: config.maxInputTokens ?? 400_000 },
     });
     const latencyMs = Date.now() - start;
 
