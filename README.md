@@ -14,7 +14,7 @@ Most "chat with your code" projects stop at "I wired up RAG and it kind of works
 
 ## How it works
 
-![Architecture](docs/images/architecture.png)
+![Architecture](docs/images/architecture.svg)
 
 Three stages:
 
