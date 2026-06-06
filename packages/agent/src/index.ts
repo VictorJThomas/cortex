@@ -9,7 +9,7 @@ export { listDirectory } from './tools/list-directory';
 export { searchGithubIssues } from './tools/search-github-issues';
 export { webSearchDef } from './tools/web-search';
 export type { Tool, ToolContext } from './tools/types';
-export { saveTurn, saveStreamedTurn, loadConversation } from './persist';
+export { saveTurn, saveStreamedTurn, startTurn, finalizeTurn, loadConversation } from './persist';
 export type { StreamEvent, ToolSummary, AgentUsage } from './stream-events';
 export { summarizeToolResult } from './tool-summary';
 

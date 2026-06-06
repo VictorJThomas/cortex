@@ -2,11 +2,11 @@
 
 > Ask any GitHub repository a question. Get answers with citations.
 
-![Cortex — chat with citation links](docs/images/hero.png)
+![Cortex — chat with citation links](docs/images/hero-1.png)
 
 Cortex is a developer documentation assistant. Paste a GitHub URL, wait for indexing, then ask conversational questions about the codebase — how a feature works, where a symbol is defined, what changed in recent issues. Cortex retrieves relevant chunks with hybrid search + reranking, runs a multi-step agent that can read files and search issues, and returns answers with file-and-line citations that link back to GitHub.
 
-**Live demo:** {{DEMO_URL}} · **90s walkthrough:** {{LOOM_URL}}
+**Live demo:** [cortex-kappa-orcin.vercel.app](https://cortex-kappa-orcin.vercel.app/) · **90s walkthrough:** {{LOOM_URL}}
 
 ## Why this exists
 
@@ -41,7 +41,16 @@ On a 50-question hand-curated eval set for [`honojs/hono`](https://github.com/ho
 |----------|-------|----------|------|--------|---------|
 | 92.0%    | 0.885 | 0.71     | 0.79 | 105.5s | $0.075  |
 
-An honest result worth noting: hybrid did **not** beat vector-only here — the dataset is semantic-heavy and Postgres FTS misfires on camelCase identifiers (2% recall), so rank fusion can only dilute a near-perfect vector ranking. Reranking earns its place on ranking quality (MRR 0.891→0.913), not recall. Where the system still struggles (deep multi-hop type-graph questions hitting the token budget) is documented in [`docs/findings.md`](docs/findings.md). The harness also has datasets for FastAPI and a private SaaS monolith; cross-repo comparison on the production config is future work.
+An honest result worth noting: hybrid did **not** beat vector-only here — the dataset is semantic-heavy and Postgres FTS misfires on camelCase identifiers (2% recall), so rank fusion can only dilute a near-perfect vector ranking. Reranking earns its place on ranking quality (MRR 0.891→0.913), not recall. Where the system still struggles (deep multi-hop type-graph questions hitting the token budget) is documented in [`docs/findings.md`](docs/findings.md).
+
+**Cross-repo: Python at scale ([`fastapi/fastapi`](https://github.com/fastapi/fastapi), 13,054 chunks).** A 56-question set run end-to-end through the **DeepSeek** agent (the provider-agnostic loop running an OpenAI-compatible model unchanged), n=56:
+
+| Repo / model                    | Chunks | Recall@5 | Recall@10 | MRR   | Faithful | Cite | p50   | $/query |
+|---------------------------------|--------|----------|-----------|-------|----------|------|-------|---------|
+| hono / claude-sonnet (headline) | 1,585  | 92.0%    | —         | 0.885 | 0.71     | 0.79 | 105.5s| $0.075  |
+| fastapi / deepseek-v4-flash     | 13,054 | 62.5%    | 75.0%     | 0.545 | 0.51     | 0.54 | 33.8s | $0.047  |
+
+This is not apples-to-apples — two variables move at once: an 8× larger Python corpus **and** a cheaper, weaker agent model. The lower recall and faithfulness reflect both, not a Python-specific ceiling (retrieval recall here is agent-driven, extracted from the model's `search_codebase` calls). What it does demonstrate: Cortex ingests and answers over a large real-world Python codebase, and the agent loop swaps Anthropic for an OpenAI-compatible provider with no application-code change — at ~1.6× lower cost and ~3× lower latency per query. A same-model FastAPI run is future work.
 
 ## Stack
 
@@ -97,7 +106,7 @@ Cortex is a portfolio project, not a venture. It's stable, the evals are reprodu
 
 ## Contact
 
-Built by Victor Jose Thomas. Currently exploring senior / founding AI engineering roles. {{CONTACT}}
+Built by Victor Jose Thomas. Currently exploring senior / founding AI engineering roles. Reach me at [victorjthomas10@gmail.com](mailto:victorjthomas10@gmail.com).
 
 ## License
 
