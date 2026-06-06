@@ -6,7 +6,7 @@
 
 Cortex is a developer documentation assistant. Paste a GitHub URL, wait for indexing, then ask conversational questions about the codebase — how a feature works, where a symbol is defined, what changed in recent issues. Cortex retrieves relevant chunks with hybrid search + reranking, runs a multi-step agent that can read files and search issues, and returns answers with file-and-line citations that link back to GitHub.
 
-**Live demo:** [cortex-kappa-orcin.vercel.app](https://cortex-kappa-orcin.vercel.app/) · **90s walkthrough:** {{LOOM_URL}}
+**Live demo:** [cortex-kappa-orcin.vercel.app](https://cortex-kappa-orcin.vercel.app/) 
 
 ## Why this exists
 
