@@ -41,6 +41,10 @@ On a 50-question hand-curated eval set for [`honojs/hono`](https://github.com/ho
 |----------|-------|----------|------|--------|---------|
 | 92.0%    | 0.885 | 0.71     | 0.79 | 105.5s | $0.075  |
 
+Every answer carries its own receipt — model, cost, latency, agent turns, and prompt-cache hit rate:
+
+![Answer with per-response cost and cache footer](docs/images/hero-2.png)
+
 An honest result worth noting: hybrid did **not** beat vector-only here — the dataset is semantic-heavy and Postgres FTS misfires on camelCase identifiers (2% recall), so rank fusion can only dilute a near-perfect vector ranking. Reranking earns its place on ranking quality (MRR 0.891→0.913), not recall. Where the system still struggles (deep multi-hop type-graph questions hitting the token budget) is documented in [`docs/findings.md`](docs/findings.md).
 
 **Cross-repo: Python at scale ([`fastapi/fastapi`](https://github.com/fastapi/fastapi), 13,054 chunks).** A 56-question set run end-to-end through the **DeepSeek** agent (the provider-agnostic loop running an OpenAI-compatible model unchanged), n=56:
