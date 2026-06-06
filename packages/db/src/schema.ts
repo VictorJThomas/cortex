@@ -174,6 +174,10 @@ export const messages = pgTable('messages', {
   conversationId: uuid('conversation_id').notNull().references(() => conversations.id, { onDelete: 'cascade' }),
   role: text('role').notNull(), // 'user' | 'assistant'
   content: text('content').notNull(),
+  // 'complete' | 'streaming' | 'error'. Assistant rows are inserted as
+  // 'streaming' before generation and finalized after; 'streaming' rows are a
+  // resumable in-flight turn (see chat-stream resume). User rows are always 'complete'.
+  status: text('status').notNull().default('complete'),
   model: text('model'), // pricing/model id for assistant turns (e.g. 'deepseek-chat')
   trace: jsonb('trace'),
   retrievedChunkIds: uuid('retrieved_chunk_ids').array(),

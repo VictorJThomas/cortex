@@ -118,6 +118,36 @@ lever is the agent's token budget on deep questions. The recommended production 
 rerank cost is rounding error against Sonnet agent tokens ($0.0754/q mean, agent-dominated).
 Hybrid-without-rerank is *not* recommended here — it strictly loses to both vector and full.
 
+## Cross-repo: Python (FastAPI) + DeepSeek model swap
+
+To sanity-check the pipeline beyond a single TypeScript repo, a 56-question set for
+[`fastapi/fastapi`](https://github.com/fastapi/fastapi) (**13,054 chunks** — 8× hono's
+corpus) was run end-to-end through the **DeepSeek** agent path (`deepseek-v4-flash` over
+opencode zen's OpenAI-compatible endpoint, the provider-agnostic loop running unchanged).
+Run `8350357b`, n=56, 0 failed:
+
+| Run / model                            | Recall@5 | Recall@10 | MRR   | Faithful | Cite | p50    | p95    | $/query |
+|----------------------------------------|----------|-----------|-------|----------|------|--------|--------|---------|
+| hono / claude-sonnet (`9e4a91bc`)      | 92.0%    | —         | 0.885 | 0.71     | 0.79 | 105.5s | 402.8s | $0.0754 |
+| fastapi / deepseek-v4-flash (`8350357b`)| 62.5%    | 75.0%     | 0.545 | 0.51     | 0.54 | 33.8s  | 82.9s  | $0.0468 |
+
+**Read this carefully — it is not a clean comparison.** Two variables move at once: the
+corpus is 8× larger *and* Python, **and** the agent model is a cheaper, weaker one. So the
+recall/faithfulness drop cannot be attributed to "Python is harder" — retrieval recall here
+is agent-driven (extracted from the model's `search_codebase` calls), and a weaker agent
+issues weaker searches. The two honest takeaways that *do* hold:
+
+1. **The pipeline is provider- and language-agnostic.** Ingestion (tree-sitter Python AST
+   chunking), retrieval, the agent loop, and the judge all ran on a large real Python
+   codebase with zero application-code change — only an env-level model swap.
+2. **DeepSeek is the cost/latency lever, not the quality lever.** ~1.6× cheaper and ~3×
+   faster per query (p50 33.8s vs 105.5s), at a real quality cost (faithfulness 0.51 vs
+   0.71). Useful as the cheap/fast default; Claude remains the quality default.
+
+A same-model FastAPI run (claude-sonnet on fastapi) would isolate the language/size variable
+from the model variable; the earlier attempt crashed at 6/56 (mid-run credit/rate-limit) and
+re-running it cleanly is future work.
+
 ---
 
 ## Reproducibility
@@ -136,3 +166,11 @@ pnpm cortex:eval eval:retrieval c6768b74-8a41-4f99-a24d-0d7efa03c56e --mode fts 
 ```
 
 Run detail: `/dashboard/evals/9e4a91bc-a3d5-4d9d-a9cd-64ffe1eaf744`.
+
+**FastAPI / DeepSeek run (`8350357b`) caveat:** it is not reproducible from the current
+commit as-is. The eval runner (`packages/evals/src/runner.ts`) calls `runAgent`, the
+Anthropic-only loop, and `eval:run` hardcodes `agentModel: 'claude-sonnet-4-6'`. The
+DeepSeek run was produced with a temporary routing change (dispatch to `streamAgentOpenAI`
+when the model is an OpenAI-compatible id) plus `OPENCODE_API_KEY` / `OPENCODE_MODEL` set in
+env; that routing was reverted afterward. The recorded results stand (run config stamps
+`agentModel: deepseek-v4-flash`); re-running requires re-applying that dispatch.

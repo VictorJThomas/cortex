@@ -1,8 +1,8 @@
 'use client';
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { useParams, useSearchParams } from 'next/navigation';
+import { useParams, useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { useCortexChat, type Provider } from '@/lib/use-cortex-chat';
+import { useCortexChat, type Provider, type ChatMessage } from '@/lib/use-cortex-chat';
 import { useRepoMeta } from '@/lib/use-repo-meta';
 import { ChatMessageView } from './chat-message';
 import { ConversationSidebar } from './conversation-sidebar';
@@ -12,26 +12,43 @@ import { PROXY_BASE } from '@/lib/api';
 export default function ChatPage() {
   const { id } = useParams<{ id: string }>();
   const search = useSearchParams();
+  const router = useRouter();
   const initialConv = search.get('conversation') ?? undefined;
+  // Tracks which conversation's history we've already loaded this session, so the
+  // load effect doesn't re-fetch (and clobber a live stream) when we ourselves
+  // pin the URL after starting a new chat.
+  const loadedRef = useRef<string | undefined>(undefined);
+
+  // When a brand-new chat gets its conversation id from the server, pin it into
+  // the URL immediately so a refresh lands back on the same (in-flight) turn.
+  const onConversationStarted = useCallback((cid: string) => {
+    loadedRef.current = cid;
+    router.replace(`/dashboard/repositories/${id}/chat?conversation=${cid}`, { scroll: false });
+  }, [id, router]);
 
   const repoMeta = useRepoMeta(id);
-  const { messages, setMessages, isStreaming, error, send, stop, conversationId } =
-    useCortexChat(id, initialConv);
+  const { messages, setMessages, isStreaming, error, send, resume, stop, conversationId } =
+    useCortexChat(id, initialConv, onConversationStarted);
   const [input, setInput] = useState('');
   const [provider, setProvider] = useState<Provider>('anthropic');
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottomRef = useRef(true);
 
   useEffect(() => {
-    if (!initialConv) return;
+    if (!initialConv) { loadedRef.current = undefined; return; }
+    if (initialConv === loadedRef.current) return; // already loaded (or we started it)
+    loadedRef.current = initialConv;
+    let cancelled = false;
     fetch(`${PROXY_BASE}/conversations/${initialConv}`, { credentials: 'include' })
       .then((r) => r.json())
       .then((d: { messages: any[] }) => {
-        setMessages(d.messages.map((m) => ({
+        if (cancelled) return;
+        const msgs: ChatMessage[] = d.messages.map((m) => ({
           id: m.id,
           role: m.role,
           content: m.content,
           model: m.model ?? undefined,
+          streaming: m.role === 'assistant' && m.status === 'streaming',
           toolCalls: extractToolCallsFromTrace(m.trace),
           usage: m.role === 'assistant' && m.inputTokens != null ? {
             inputTokens: m.inputTokens ?? 0,
@@ -40,10 +57,16 @@ export default function ChatPage() {
             iterations: m.iterations ?? 0,
             latencyMs: m.latencyMs ?? 0,
           } : undefined,
-        })));
+        }));
+        setMessages(msgs);
+        // If the latest assistant turn is still generating, reconnect to it and
+        // keep rendering live until it completes.
+        const live = msgs.find((m) => m.role === 'assistant' && m.streaming);
+        if (live) resume(live.id, live.id);
       })
       .catch(() => {});
-  }, [initialConv, setMessages]);
+    return () => { cancelled = true; };
+  }, [initialConv, setMessages, resume]);
 
   function onScroll() {
     const el = scrollRef.current;

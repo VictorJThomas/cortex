@@ -37,12 +37,11 @@ conversationsRoute.get('/:id', async (c) => {
   const user = c.get('user');
   const id = c.req.param('id');
 
+  // Conversations are private to their creator — workspace membership is not enough.
   const [authorized] = await db
     .select({ convId: conversations.id })
     .from(conversations)
-    .innerJoin(repositories, eq(conversations.repositoryId, repositories.id))
-    .innerJoin(workspaceMembers, eq(repositories.workspaceId, workspaceMembers.workspaceId))
-    .where(and(eq(conversations.id, id), eq(workspaceMembers.userId, user.id)))
+    .where(and(eq(conversations.id, id), eq(conversations.userId, user.id)))
     .limit(1);
   if (!authorized) return c.json({ error: 'Conversation not found' }, 404);
 
