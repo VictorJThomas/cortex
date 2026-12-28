@@ -3,6 +3,8 @@ import test, { after, before, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -479,3 +481,147 @@ for (const [status, shown] of [['embedding', true], ['ready', true], ['failed', 
     assert.equal(seen, shown ? 'Embedding chunks: 0/1' : 'before');
   });
 }
+
+const UNAVAILABLE = "This repository is private or doesn't exist. The hosted site reads public repositories only; use the Cortex CLI for private code.";
+const TOKEN = 'ghp_s3cretvalue';
+
+/**
+ * A repository on a local server that answers every request as given. Git is told, through its
+ * environment, to go there for the url with the token, and to ask no helper for credentials.
+ */
+async function refusingRemote(tc: TestContext, status: number, body: string, signedIn = false) {
+  const server = createServer((_req, res) => {
+    res.writeHead(status, { 'content-type': 'text/plain', ...(status === 401 && { 'www-authenticate': 'Basic realm="git"' }) });
+    res.end(body);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  const env: Record<string, string | undefined> = {
+    // This computer's own git config and helpers stay out of it.
+    GIT_CONFIG_GLOBAL: path.join(os.tmpdir(), randomUUID()),
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_COUNT: '2',
+    GIT_CONFIG_KEY_0: `url.http://x-access-token:${TOKEN}@127.0.0.1:${port}/.insteadOf`,
+    GIT_CONFIG_VALUE_0: `https://x-access-token:${TOKEN}@github.com/`,
+    // So that no test reaches GitHub.
+    GIT_CONFIG_KEY_1: `url.http://127.0.0.1:${port}/.insteadOf`,
+    GIT_CONFIG_VALUE_1: 'https://github.com/',
+    GIT_ASKPASS: undefined,
+    SSH_ASKPASS: undefined,
+  };
+  const before = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
+  const apply = (values: typeof env) => {
+    for (const [key, value] of Object.entries(values)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  };
+  apply(env);
+  tc.after(() => { apply(before); server.close(); });
+  if (!signedIn) return `http://127.0.0.1:${port}/o/r`;
+  await t.db.insert(t.workspaceMembers).values({ workspaceId, userId }).onConflictDoNothing();
+  await t.db.insert(t.accounts)
+    .values({ userId, type: 'oauth', provider: 'github', providerAccountId: randomUUID(), access_token: TOKEN });
+  tc.after(() => t.db.delete(t.accounts).where(t.eq(t.accounts.userId, userId)));
+  return 'https://github.com/o/r';
+}
+
+function recorder() {
+  const lines: string[] = [];
+  const line = (...args: unknown[]) => { lines.push(JSON.stringify(args)); };
+  return { lines, log: { info: line, warn: line, error: line } as unknown as Parameters<typeof w.ingestRepository>[3] };
+}
+
+for (const [name, status, body, signedIn] of [
+  ['a 403 without write access', 403, 'Write access to repository not granted.', true],
+  ['a 404', 404, 'Repository not found.', false],
+  ['a request for credentials', 401, 'no', false],
+] as const) {
+  test(`${name} is final at the first attempt`, async (tc) => {
+    const s = await setup(tc, await refusingRemote(tc, status, body, signedIn));
+    const { lines, log } = recorder();
+
+    await assert.rejects(
+      w.ingestRepository({ repositoryId: s.id, userId }, { id: s.jobId, finalAttempt: false }, () => {}, log, embedder()),
+      { name: 'UnrecoverableError', message: UNAVAILABLE },
+    );
+
+    const { repo, job } = await s.read();
+    assert.deepEqual([repo.status, repo.statusMessage, repo.lastError], ['failed', UNAVAILABLE, UNAVAILABLE]);
+    assert.deepEqual([job.status, job.error], ['failed', UNAVAILABLE]);
+    assert.ok(job.completedAt);
+    assert.doesNotMatch(lines.join(), /s3cretvalue/);
+  });
+}
+
+for (const [name, status, body, shown] of [
+  ['a refused token', 401, 'Invalid username or token.', /Authentication failed/],
+  ['a 403 without the access wording', 403, 'You have exceeded a secondary rate limit.', /403/],
+  ['a 429', 429, 'Too many requests', /429/],
+  ['a 500', 500, 'Internal Server Error', /500/],
+  ['a 502', 502, 'Bad Gateway', /502/],
+] as const) {
+  test(`${name} is retried, with its own message`, async (tc) => {
+    const s = await setup(tc, await refusingRemote(tc, status, body, true));
+    const { lines, log } = recorder();
+
+    await assert.rejects(
+      w.ingestRepository({ repositoryId: s.id, userId }, { id: s.jobId, finalAttempt: false }, () => {}, log, embedder()),
+      { name: 'Error', message: shown },
+    );
+
+    const { repo, job } = await s.read();
+    assert.deepEqual([repo.status, job.status, job.completedAt], ['pending', 'queued', null]);
+    assert.match(repo.statusMessage!, /^Retrying after an error: /);
+    assert.doesNotMatch(JSON.stringify([repo, job, lines]), /s3cretvalue/);
+  });
+}
+
+test('a server that cannot be reached is retried', async (tc) => {
+  const s = await setup(tc, 'http://127.0.0.1:1/o/r');
+
+  await assert.rejects(
+    w.ingestRepository({ repositoryId: s.id }, { id: s.jobId, finalAttempt: false }, () => {}, undefined, embedder()),
+    { name: 'Error' },
+  );
+
+  assert.equal((await s.read()).job.status, 'queued');
+});
+
+// Wired as in index.ts.
+test('the queue runs a refused clone once, and both rows end failed', { timeout: 30_000 }, async (tc) => {
+  const s = await setup(tc, await refusingRemote(tc, 403, 'Write access to repository not granted.', true));
+  const url = new URL(process.env.TEST_REDIS_URL ?? 'redis://127.0.0.1:6381');
+  assert.ok(['localhost', '127.0.0.1'].includes(url.hostname), 'tests only use a local Redis');
+  const connection = { host: url.hostname, port: Number(url.port), db: Number(url.pathname.slice(1)) };
+  const name = `refused-${randomUUID()}`;
+  const queue = new Queue(name, { connection });
+  const { lines, log } = recorder();
+  let runs = 0;
+  const worker = new Worker(name, (job, token) => w.postponeWhenBusy(job, token, () => {
+    runs++;
+    return w.ingestRepository(job.data, { id: job.id!, finalAttempt: job.attemptsMade + 1 >= job.opts.attempts! },
+      () => {}, log, embedder());
+  }), { connection });
+  tc.after(async () => {
+    await worker.close();
+    await queue.obliterate({ force: true });
+    await queue.close();
+  });
+  const settled = new Promise<Job>((resolve, reject) => {
+    w.onFinalFailure(worker, async (job) => {
+      await w.settleIngestion(job.data, job.id!);
+      resolve(job);
+    }, { error: (_fields: unknown, message: string) => reject(new Error(message)) } as unknown as Parameters<typeof w.onFinalFailure>[2]);
+  });
+
+  await queue.add('ingest', { repositoryId: s.id, userId }, { jobId: s.jobId, attempts: 3 });
+  const job = await settled;
+
+  assert.deepEqual([runs, job.attemptsMade, await job.getState()], [1, 1, 'failed']);
+  assert.equal(job.failedReason, UNAVAILABLE);
+  const rows = await s.read();
+  assert.deepEqual([rows.repo.status, rows.repo.statusMessage, rows.repo.lastError], ['failed', UNAVAILABLE, UNAVAILABLE]);
+  assert.deepEqual([rows.job.status, rows.job.error], ['failed', UNAVAILABLE]);
+  assert.doesNotMatch(JSON.stringify([rows, lines, job.failedReason, job.stacktrace]), /s3cretvalue/);
+});

@@ -1,4 +1,4 @@
-import { DelayedError, type Job, type Worker } from 'bullmq';
+import { DelayedError, UnrecoverableError, type Job, type Worker } from 'bullmq';
 import { simpleGit } from 'simple-git';
 import * as tmp from 'tmp';
 import { db, repositories, chunks, accounts, workspaceMembers, ingestionJobs, eq, and, gt, inArray, sql } from '@cortex/db';
@@ -16,6 +16,17 @@ const noopLog = { info() {}, warn() {}, error() {}, child() { return noopLog; } 
 
 const MAX_FILES = 20_000;
 const BUSY_DELAY_MS = 60_000;
+
+export const REPOSITORY_UNAVAILABLE = "This repository is private or doesn't exist. "
+  + 'The hosted site reads public repositories only; use the Cortex CLI for private code.';
+// What git says when the answer will be the same next time. A 403 counts only with the access
+// wording: without it, it may be a rate limit. "Authentication failed" is not here: it means the
+// stored token was refused, which says nothing about the repository.
+const REFUSED = /remote: Write access to repository not granted|remote: Repository not found|fatal: repository '[^']*' not found|fatal: could not read Username/;
+
+// Without a terminal git fails when it wants credentials. With one, as in local development, it
+// would wait for an answer. Set here because simple-git's env() replaces the whole environment.
+process.env.GIT_TERMINAL_PROMPT = '0';
 
 /** Another sync holds the repository's lock, so this job has nothing to say about it yet. */
 export class SyncBusyError extends Error {
@@ -193,7 +204,12 @@ export async function ingestRepository(
       : repo.githubUrl;
 
     const cloneStart = Date.now();
-    await simpleGit().clone(cloneUrl, tmpDir.name, ['--depth', '1', '--single-branch']);
+    try {
+      await simpleGit().clone(cloneUrl, tmpDir.name, ['--depth', '1', '--single-branch']);
+    } catch (err) {
+      if (err instanceof Error && REFUSED.test(err.message)) throw new UnrecoverableError(REPOSITORY_UNAVAILABLE);
+      throw err;
+    }
 
     const repoGit = simpleGit(tmpDir.name);
     const sha = (await repoGit.revparse(['HEAD'])).trim();
@@ -250,24 +266,26 @@ export async function ingestRepository(
     }
     const message = safeErrorMessage(err);
     log.error({ errType: err instanceof Error ? err.name : typeof err, message }, 'ingestion failed');
+    // BullMQ does not run an unrecoverable job again, whatever attempts it has left.
+    const final = job.finalAttempt || err instanceof UnrecoverableError;
     // Together, and the repository only if the job was still open: after a settled job nothing
     // will run, and a 'pending' repository could never be retried.
     await db.transaction(async (tx) => {
       const open = await setOpenJob(tx, repositoryId, job.id, {
-        status: job.finalAttempt ? 'failed' : 'queued',
-        completedAt: job.finalAttempt ? new Date() : null,
+        status: final ? 'failed' : 'queued',
+        completedAt: final ? new Date() : null,
         error: message,
       });
       if (!open && !inUse) return;
       await tx.update(repositories).set(inUse
         ? { statusMessage: null, lastError: message }
-        : job.finalAttempt
+        : final
           ? { status: 'failed', statusMessage: message, lastError: message }
           : { status: 'pending', statusMessage: `Retrying after an error: ${message}`, lastError: message })
         .where(eq(repositories.id, repositoryId));
     });
     // BullMQ stores and logs this message, so it gets the safe one.
-    throw new Error(message);
+    throw err instanceof UnrecoverableError ? err : new Error(message);
   } finally {
     tmpDir.removeCallback();
   }
