@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "../styles/tokens.css";
+@import "../components/ui/dialog/overlay-motion.css";
 
 * {
   box-sizing: border-box;
@@ -32,14 +34,14 @@ body {
 .cortex-md li > ul, .cortex-md li > ol { margin: 0.2rem 0; }
 .cortex-md a { word-break: break-word; }
 .cortex-md blockquote {
-  border-left: 3px solid #e5e7eb;
+  border-left: 3px solid var(--border-default);
   padding-left: 0.75rem;
-  color: #6b7280;
+  color: var(--text-muted);
   margin: 0.5rem 0;
 }
 .cortex-md pre {
-  background: #0f172a;
-  color: #e2e8f0;
+  background: var(--bg-sunken);
+  color: var(--text-primary);
   padding: 0.75rem 1rem;
   border-radius: 0.5rem;
   overflow-x: auto;
@@ -48,8 +50,13 @@ body {
   line-height: 1.5;
 }
 .cortex-md pre code { background: none; padding: 0; color: inherit; font-size: inherit; }
-.cortex-md hr { border: 0; border-top: 1px solid #e5e7eb; margin: 1rem 0; }
+.cortex-md hr { border: 0; border-top: 1px solid var(--border-subtle); margin: 1rem 0; }
 .cortex-md table { border-collapse: collapse; margin: 0.6rem 0; font-size: 0.9em; display: block; overflow-x: auto; }
-.cortex-md th, .cortex-md td { border: 1px solid #e5e7eb; padding: 0.35rem 0.6rem; text-align: left; }
-.cortex-md th { background: #f9fafb; font-weight: 600; }
+.cortex-md th, .cortex-md td { border: 1px solid var(--border-subtle); padding: 0.35rem 0.6rem; text-align: left; }
+.cortex-md th { background: var(--bg-sunken); font-weight: 600; }
 .cortex-md strong { font-weight: 600; }
+
+/* Keeps a focused control from scrolling under the sticky top bar (below md only). */
+@media (max-width: 767.98px) {
+  html { scroll-padding-top: 4rem; }
+}

@@ -1,3 +1,4 @@
+import { logRedisErrors } from '@cortex/queue';
 import { redis } from './redis';
 
 // A "turn" is one assistant generation. Its events (text deltas, tool calls,
@@ -18,12 +19,17 @@ const cancelChannel = (turnId: string) => `turn:${turnId}:cancel`;
 const cancelKey = (turnId: string) => `turn:${turnId}:cancel`;
 
 function isTerminal(ev: TurnEvent): boolean {
-  return ev.type === 'done' || ev.type === 'error';
+  // An error the generator reported is followed by 'done'; the producer marks those.
+  return ev.type === 'done' || (ev.type === 'error' && !ev.more);
 }
 
 /** Append one event to the turn's stream. Non-blocking; safe on the shared client. */
 export async function publishEvent(turnId: string, event: TurnEvent): Promise<void> {
-  await redis.xadd(key(turnId), 'MAXLEN', '~', MAXLEN, '*', 'd', JSON.stringify(event));
+  // The expiry is renewed with every event, so a producer that dies leaves nothing behind.
+  await Promise.all([
+    redis.xadd(key(turnId), 'MAXLEN', '~', MAXLEN, '*', 'd', JSON.stringify(event)),
+    redis.expire(key(turnId), TTL_SECONDS),
+  ]);
 }
 
 /** Mark a turn's stream done — set a TTL so it's reclaimed after the reconnect window. */
@@ -57,7 +63,7 @@ export async function isCancelRequested(turnId: string): Promise<boolean> {
  * published. Returns a cleanup function that tears down the subscriber.
  */
 export function subscribeCancel(turnId: string, onCancel: () => void): () => void {
-  const sub = redis.duplicate();
+  const sub = logRedisErrors(redis.duplicate(), 'turn cancel');
   const channel = cancelChannel(turnId);
   sub.subscribe(channel).catch(() => {});
   sub.on('message', (ch) => { if (ch === channel) onCancel(); });
@@ -77,7 +83,7 @@ export async function readTurn({
   signal?: AbortSignal;
   onEvent: (event: TurnEvent) => Promise<void> | void;
 }): Promise<void> {
-  const sub = redis.duplicate();
+  const sub = logRedisErrors(redis.duplicate(), 'turn reader');
   const k = key(turnId);
   const startedAt = Date.now();
   let lastId = '0'; // start from the beginning → replay buffered events first

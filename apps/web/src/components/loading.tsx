@@ -1,12 +1,15 @@
-export function Loading({ label = 'Loading…' }: { label?: string }) {
-  return (
-    <div className="flex items-center justify-center gap-2 py-10 text-sm text-gray-400">
-      <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600" />
-      {label}
-    </div>
-  );
-}
+import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 
-export function Skeleton({ className = '' }: { className?: string }) {
-  return <div className={`animate-pulse rounded bg-gray-100 ${className}`} />;
+export { Skeleton };
+
+/** A title and a few rows: the outline most dashboard pages share. */
+export function Loading({ label = 'Loading' }: { label?: string }) {
+  return (
+    <SkeletonGroup label={label} className="space-y-3">
+      <Skeleton shape="text" className="h-6 w-40" />
+      <Skeleton className="h-14" />
+      <Skeleton className="h-14" />
+      <Skeleton className="h-14" />
+    </SkeletonGroup>
+  );
 }

@@ -1,0 +1,66 @@
+# floor-allow: new CI workflow, approved by Victor on 2026-12-28
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches-ignore:
+      - release
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+
+    # Same images and ports as docker-compose.test.yml.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: cortex
+          POSTGRES_PASSWORD: cortex_test
+          POSTGRES_DB: cortex_test
+        ports:
+          - 5434:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U cortex -d cortex_test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6381:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+
+    steps:
+      - uses: actions/checkout@v7
+      # Takes the pnpm version from the packageManager field.
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+        # Dummy values: the tests set their own.
+        env:
+          DATABASE_URL: postgres://cortex:cortex_test@127.0.0.1:5434/cortex_test
+          REDIS_URL: redis://127.0.0.1:6381
+      - run: pnpm --filter @cortex/web build
+        # Dummy values: nothing here is a real credential.
+        env:
+          DATABASE_URL: postgres://cortex:cortex_test@127.0.0.1:5434/cortex_test
+          AUTH_SECRET: dummy
+          AUTH_GITHUB_ID: dummy
+          AUTH_GITHUB_SECRET: dummy
+          API_URL: http://127.0.0.1:3001
+          NEXT_PUBLIC_API_URL: http://127.0.0.1:3001

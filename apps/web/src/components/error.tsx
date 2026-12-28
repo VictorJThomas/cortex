@@ -1,21 +1,27 @@
+'use client';
+import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
+
 export function ErrorState({
   title = 'Something went wrong',
   message,
   onRetry,
+  retrying = false,
 }: {
   title?: string;
   message?: string;
   onRetry?: () => void;
+  /** Keeps the button, and the focus on it, while the next attempt runs. */
+  retrying?: boolean;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
-      <div className="text-sm font-medium text-red-600">{title}</div>
-      {message && <div className="max-w-sm text-xs text-gray-500">{message}</div>}
-      {onRetry && (
-        <button onClick={onRetry} className="rounded-lg border px-3 py-1.5 text-sm hover:bg-gray-50">
-          Try again
-        </button>
-      )}
-    </div>
+    <EmptyState
+      role="alert"
+      variant="error"
+      className="break-words"
+      title={title}
+      description={message}
+      actions={onRetry && <Button onClick={onRetry} loading={retrying}>Try again</Button>}
+    />
   );
 }

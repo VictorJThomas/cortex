@@ -1,0 +1,22 @@
+{
+  "name": "@cortex/mcp",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "pnpm@10.7.0",
+  "dependencies": {
+    "@cortex/context": "workspace:*",
+    "@cortex/db": "workspace:*",
+    "@cortex/embeddings": "workspace:*",
+    "@cortex/indexer": "workspace:*",
+    "@cortex/local": "workspace:*",
+    "@cortex/shared": "workspace:*",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@types/node": "^20.19.43",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,53 +1,81 @@
 'use client';
+import { CircleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { load } from '@/lib/load';
 
-type Status = { status: string; statusMessage: string | null; fileCount: number | null; chunkCount: number | null };
+export type IngestionStatus = {
+  status: string;
+  statusMessage: string | null;
+  fileCount: number | null;
+  chunkCount: number | null;
+};
 
 const STEPS = ['pending', 'cloning', 'chunking', 'embedding', 'ready'];
 
+const pickStatus = (body: unknown) =>
+  typeof (body as IngestionStatus | null)?.status === 'string' ? (body as IngestionStatus) : undefined;
+
 /**
  * Polls the repo's ingestion status every 2s until it reaches a terminal state.
- * Calls `onReady` once the repo is ready so the parent can unblock chat.
+ * Calls `onReady` once the repo is ready so the parent can unblock chat, and `onStatus`
+ * with every answer. Both must be stable.
  */
-export function IngestionProgress({ repositoryId, onReady }: { repositoryId: string; onReady?: () => void }) {
-  const [status, setStatus] = useState<Status | null>(null);
-  const [failed, setFailed] = useState(false);
+export function IngestionProgress({ repositoryId, onReady, onStatus, compact = false }: {
+  repositoryId: string;
+  onReady?: () => void;
+  onStatus?: (status: IngestionStatus) => void;
+  /** A strip above other content, instead of a page of its own. */
+  compact?: boolean;
+}) {
+  const [status, setStatus] = useState<IngestionStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    // The next request waits for this one, so a slow server is not asked twice at once.
     async function poll() {
-      try {
-        const res = await apiFetch(`/repositories/${repositoryId}/status`);
-        if (!res.ok || !active) return;
-        const data: Status = await res.json();
-        if (!active) return;
-        setStatus(data);
-        if (data.status === 'ready') { onReady?.(); return; }
-        if (data.status === 'failed') { setFailed(true); return; }
-      } catch {
-        // transient — keep polling
+      const result = await load(() => apiFetch(`/repositories/${repositoryId}/status`), pickStatus);
+      if (!active) return;
+      if (result.ok) {
+        setError(null);
+        setStatus(result.data);
+        onStatus?.(result.data);
+        if (result.data.status === 'ready') { onReady?.(); return; }
+        if (result.data.status === 'failed') return;
+      } else {
+        setError(result.message);
+        // Asking again would not find it.
+        if (result.status === 404) return;
       }
+      timer = setTimeout(poll, 2000);
     }
     poll();
-    const interval = setInterval(poll, 2000);
-    return () => { active = false; clearInterval(interval); };
-  }, [repositoryId, onReady]);
+    return () => { active = false; clearTimeout(timer); };
+  }, [repositoryId, onReady, onStatus]);
 
+  const failed = status?.status === 'failed';
   const idx = status ? STEPS.indexOf(status.status) : 0;
   const pct = idx < 0 ? 0 : Math.round(((idx + 1) / STEPS.length) * 100);
 
   return (
-    <div className="mx-auto mt-20 max-w-md text-center">
-      <div className="text-base font-medium text-gray-700">
+    <div className={compact ? 'min-w-0' : 'mx-auto mt-20 max-w-md text-center'}>
+      <div className={compact ? 'text-label font-medium text-primary' : 'text-title text-primary'}>
         {failed ? 'Ingestion failed' : 'Preparing this repository…'}
       </div>
-      <div className="mt-1 text-sm text-gray-400">
-        {status?.statusMessage ?? status?.status ?? 'Starting…'}
+      <div role="status" className={compact ? 'text-label break-words text-secondary' : 'mt-1 text-body break-words text-secondary'}>
+        {status?.statusMessage ?? status?.status ?? (error ? 'Status unknown' : 'Starting…')}
       </div>
+      {error && (
+        <p role="alert" className={`mt-1 flex items-start gap-1.5 text-label break-words text-status-danger-text ${compact ? '' : 'justify-center'}`}>
+          <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <span className="min-w-0">Couldn&apos;t check progress. {error}</span>
+        </p>
+      )}
       {!failed && (
-        <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-gray-100">
-          <div className="h-full rounded-full bg-blue-500 transition-all duration-500" style={{ width: `${pct}%` }} />
+        <div aria-hidden className={`${compact ? 'mt-1 h-1' : 'mt-4 h-1.5'} overflow-hidden rounded-full bg-sunken`}>
+          <div className="transition-state h-full rounded-full bg-action-primary" style={{ width: `${pct}%` }} />
         </div>
       )}
     </div>

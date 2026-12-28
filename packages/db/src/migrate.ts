@@ -9,7 +9,15 @@ import postgres from 'postgres';
 async function main() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error('DATABASE_URL missing');
-  console.log('Connecting to:', url.replace(/:[^:@]+@/, ':***@'));
+  // The host only: the rest of the value holds credentials.
+  let host: string;
+  try {
+    host = new URL(url).host;
+  } catch {
+    // The URL parser's own error quotes the value.
+    throw new Error('DATABASE_URL is not a valid Postgres URL');
+  }
+  console.log('Connecting to:', host);
 
   const client = postgres(url, { max: 1 });
   const db = drizzle(client);

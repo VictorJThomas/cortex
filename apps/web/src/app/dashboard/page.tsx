@@ -1,26 +1,22 @@
-import { auth, signOut } from '@/lib/auth';
+import { auth } from '@/lib/auth';
 import { redirect } from 'next/navigation';
 import { AddRepoForm } from './add-repo-form';
-import { RepoList } from './repo-list';
-import { WorkspaceSwitcher } from '@/components/workspace-switcher';
-import Link from 'next/link';
+import { RepoList, type Repo } from './repo-list';
+import { LoadError } from './load-error';
 import { cookies } from 'next/headers';
 import { SERVER_API_URL } from '@/lib/api';
+import { listOf, load, type Loaded } from '@/lib/load';
 
-async function fetchRepos() {
-  if (!SERVER_API_URL) return [];
-  try {
-    const cookieStore = await cookies();
-    const res = await fetch(`${SERVER_API_URL}/repositories`, {
+async function fetchRepos(): Promise<Loaded<Repo[]>> {
+  if (!SERVER_API_URL) return { ok: false, status: null, message: 'The API address is not configured.' };
+  const cookieStore = await cookies();
+  return load(
+    () => fetch(`${SERVER_API_URL}/repositories`, {
       headers: { Cookie: cookieStore.toString() },
       cache: 'no-store',
-    });
-    if (!res.ok) return [];
-    const data = await res.json();
-    return data.repositories;
-  } catch {
-    return [];
-  }
+    }),
+    listOf<Repo>('repositories'),
+  );
 }
 
 export default async function Dashboard() {
@@ -30,38 +26,22 @@ export default async function Dashboard() {
   const repositories = await fetchRepos();
 
   return (
-    <main className="max-w-4xl mx-auto p-8">
-      <header className="flex justify-between items-center mb-12">
-        <h1 className="text-2xl font-semibold">Cortex</h1>
-        <div className="flex items-center gap-4">
-          <WorkspaceSwitcher />
-          <Link href="/dashboard/usage" className="text-sm text-gray-600 hover:text-black underline">Usage</Link>
-          <span className="text-sm text-gray-600">{session?.user?.email}</span>
-          <form
-            action={async () => {
-              'use server';
-              await signOut({ redirectTo: '/' });
-            }}
-          >
-            <button
-              type="submit"
-              className="text-sm text-gray-600 hover:text-black underline"
-            >
-              Sign out
-            </button>
-          </form>
-        </div>
-      </header>
+    <div className="mx-auto max-w-4xl space-y-8 p-4 sm:p-8">
+      <h1 className="text-heading text-primary">Repositories</h1>
 
-      <section className="mb-12">
-        <h2 className="text-lg font-medium mb-4">Add a repository</h2>
+      <section className="space-y-3">
+        <h2 className="text-title text-primary">Add a repository</h2>
         <AddRepoForm />
       </section>
 
-      <section>
-        <h2 className="text-lg font-medium mb-4">Your repositories</h2>
-        <RepoList repositories={repositories} />
+      <section className="space-y-3">
+        <h2 className="text-title text-primary">Your repositories</h2>
+        {repositories.ok ? (
+          <RepoList repositories={repositories.data} />
+        ) : (
+          <LoadError title="Couldn't load your repositories" message={repositories.message} />
+        )}
       </section>
-    </main>
+    </div>
   );
 }

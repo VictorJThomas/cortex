@@ -5,7 +5,9 @@
   "main": "./src/client.ts",
   "types": "./src/client.ts",
   "exports": {
-    ".": "./src/client.ts"
+    ".": "./src/client.ts",
+    "./migrate-database": "./src/migrate-database.ts",
+    "./scratch-db": "./src/scratch-db.ts"
   },
   "scripts": {
     "build": "tsc --project tsconfig.json",
@@ -20,13 +22,13 @@
   "packageManager": "pnpm@10.7.0",
   "dependencies": {
     "dotenv": "^17.4.2",
-    "drizzle-orm": "^0.45.2",
-    "postgres": "^3.4.9"
+    "drizzle-orm": "^0.45.4",
+    "postgres": "^3.4.11"
   },
   "devDependencies": {
-    "@types/pg": "^8.20.0",
-    "drizzle-kit": "^0.31.10",
-    "tsx": "^4.22.3",
-    "typescript": "^5"
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.11",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
   }
 }

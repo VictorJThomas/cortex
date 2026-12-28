@@ -1,6 +1,6 @@
 import { createMiddleware } from 'hono/factory';
 import type { AuthVariables } from './auth';
-import { redis } from '../lib/redis';
+import { redis, withRedisDeadline } from '../lib/redis';
 
 type RateLimitOptions = {
   name: string;
@@ -33,7 +33,13 @@ export function rateLimit(opts: RateLimitOptions) {
 
     const key = `rl:${opts.name}:${workspaceId}`;
     const now = Date.now();
-    const count = (await redis.eval(SLIDING_WINDOW, 1, key, now, windowMs, opts.maxRequests)) as number;
+    let count: number;
+    try {
+      count = (await withRedisDeadline(redis.eval(SLIDING_WINDOW, 1, key, now, windowMs, opts.maxRequests))) as number;
+    } catch (err) {
+      c.get('log')?.error({ limit: opts.name, message: (err as Error).message }, 'rate limit unavailable');
+      return c.json({ error: 'The service is temporarily unavailable. Try again in a moment.' }, 503);
+    }
 
     const remaining = Math.max(0, opts.maxRequests - count - 1);
     c.header('X-RateLimit-Limit', String(opts.maxRequests));

@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { db, conversations, messages, repositories, workspaceMembers, eq, and, desc } from '@cortex/db';
 import { requireAuth, type AuthVariables } from '../middleware/auth';
+import { isUuid } from '../lib/ids';
 
 export const conversationsRoute = new Hono<AuthVariables>();
 conversationsRoute.use('*', requireAuth);
@@ -9,6 +10,7 @@ conversationsRoute.get('/', async (c) => {
   const user = c.get('user');
   const repositoryId = c.req.query('repositoryId');
   if (!repositoryId) return c.json({ error: 'repositoryId required' }, 400);
+  if (!isUuid(repositoryId)) return c.json({ error: 'Not found' }, 404);
 
   const [auth] = await db
     .select({ id: repositories.id })
@@ -16,7 +18,7 @@ conversationsRoute.get('/', async (c) => {
     .innerJoin(workspaceMembers, eq(repositories.workspaceId, workspaceMembers.workspaceId))
     .where(and(eq(repositories.id, repositoryId), eq(workspaceMembers.userId, user.id)))
     .limit(1);
-  if (!auth) return c.json({ conversations: [] });
+  if (!auth) return c.json({ error: 'Not found' }, 404);
 
   const rows = await db
     .select({
@@ -36,6 +38,7 @@ conversationsRoute.get('/', async (c) => {
 conversationsRoute.get('/:id', async (c) => {
   const user = c.get('user');
   const id = c.req.param('id');
+  if (!isUuid(id)) return c.json({ error: 'Conversation not found' }, 404);
 
   // Conversations are private to their creator — workspace membership is not enough.
   const [authorized] = await db

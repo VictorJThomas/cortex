@@ -15,11 +15,12 @@
   "license": "ISC",
   "packageManager": "pnpm@10.7.0",
   "dependencies": {
-    "bullmq": "^5.77.3",
-    "ioredis": "^5.10.1"
+    "@cortex/shared": "workspace:*",
+    "bullmq": "^5.81.6",
+    "ioredis": "^5.11.1"
   },
   "devDependencies": {
-    "@types/node": "^20",
-    "typescript": "^5"
+    "@types/node": "^20.19.43",
+    "typescript": "^5.9.3"
   }
 }

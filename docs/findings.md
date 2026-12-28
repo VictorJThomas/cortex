@@ -15,6 +15,9 @@ all human-verified. Repo `03919ce1` (honojs/hono, 1585 chunks). Dataset `c6768b7
   Composite is a signal, not ground truth — the judge favors verbose answers.
 - **$/q** — mean cost per query (agent tokens dominate; judge is cheap with rubric caching).
 
+Naming: the Recall@k in this document is a hit rate (1 for a question when any expected
+passage is found), and its Hit@5 is the share of expected passages found, which is recall.
+
 `eval:retrieval` measures the retrieval layer in isolation (the ablation table below).
 `eval:run` measures end-to-end answer quality; its agent always uses `mode:'full'`
 inside `search_codebase`, so the retrieval-config comparison comes from `eval:retrieval`.

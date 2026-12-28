@@ -4,7 +4,7 @@
 // Usage: tsx apps/eval/src/validate-judge.ts <datasetId> <repositoryId>
 import { db, evalExamples, eq } from '@cortex/db';
 import { runAgent, searchCodebase, readFile, listDirectory } from '@cortex/agent';
-import { judgeAnswer } from '@cortex/evals';
+import { judgeAnswer, evalScope } from '@cortex/evals';
 
 function extractRetrievedSnippets(
   trace: unknown[],
@@ -32,11 +32,12 @@ async function main() {
   const examples = await db.select().from(evalExamples)
     .where(eq(evalExamples.datasetId, datasetId)).limit(10);
 
+  const scope = await evalScope(repositoryId);
   for (const ex of examples) {
     const result = await runAgent({
       question: ex.question,
       tools: [searchCodebase, readFile, listDirectory],
-      ctx: { repositoryId, userId: 'eval' },
+      ctx: { scope, repositoryId, userId: 'eval' },
       opts: { maxIterations: 10, totalTimeoutMs: 90_000 },
     });
     const retrievedSnippets = extractRetrievedSnippets(result.trace, 5);

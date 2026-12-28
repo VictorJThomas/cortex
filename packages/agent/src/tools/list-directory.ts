@@ -1,4 +1,4 @@
-import { db, chunks, eq } from '@cortex/db';
+import { listIndexedFiles } from './file-lines';
 import type { Tool, ToolHandler } from './types';
 
 type Input = { directory?: string };
@@ -6,14 +6,7 @@ type Input = { directory?: string };
 const handler: ToolHandler<Input> = async ({ directory = '' }, ctx) => {
   const prefix = directory.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
 
-  // Fetch distinct file paths for this repo, normalizing separators in SQL
-  const rows = await db
-    .selectDistinct({ filePath: chunks.filePath })
-    .from(chunks)
-    .where(eq(chunks.repositoryId, ctx.repositoryId));
-
-  // Normalize to forward slashes in JS (handles Windows-indexed repos)
-  const allPaths = rows.map((r) => r.filePath.replace(/\\/g, '/'));
+  const allPaths = (await listIndexedFiles(ctx.scope, ctx.repositoryId)).map((f) => f.path);
 
   // Filter to paths under the requested directory
   const filtered = prefix

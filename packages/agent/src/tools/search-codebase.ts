@@ -4,24 +4,24 @@ import type { Tool, ToolHandler } from './types';
 type Input = { query: string; top_k?: number };
 
 const handler: ToolHandler<Input> = async ({ query, top_k = 5 }, ctx) => {
-  const results = await retrieve(ctx.repositoryId, query, {
+  const { evidence, degraded } = await retrieve(ctx.scope, query, {
+    ...ctx.retrieval,
     mode: 'full',
-    rerank: true,
-    rerankTopK: Math.min(top_k, 10),
-    topK: 20,
+    topK: Math.min(top_k, 10),
   });
 
   return {
-    results: results.map((r) => ({
-      id: r.id,
-      file_path: r.filePath,
-      start_line: r.startLine,
-      end_line: r.endLine,
-      symbol: r.symbolName,
-      symbol_kind: r.symbolKind,
-      score: r.score,
-      content: r.content,
+    results: evidence.map((e) => ({
+      id: e.chunkId,
+      file_path: e.path,
+      start_line: e.startLine,
+      end_line: e.endLine,
+      symbol: e.symbol,
+      symbol_kind: e.symbolKind,
+      score: e.provenance.rerank?.score ?? e.provenance.rrf,
+      content: e.content,
     })),
+    ...(degraded.length ? { degraded } : {}),
   };
 };
 

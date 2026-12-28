@@ -26,7 +26,9 @@ const redact = [
  * (Railway parses JSON; pino-pretty ANSI would corrupt those logs).
  */
 export function createLogger(name: string): Logger {
-  return pino({
+  // For programs whose stdout is their output, such as the CLI: LOG_STDERR=1.
+  const stderr = process.env.LOG_STDERR === '1';
+  const options: pino.LoggerOptions = {
     name,
     level: process.env.LOG_LEVEL ?? (isProd ? 'info' : 'debug'),
     redact: { paths: redact, censor: '[redacted]' },
@@ -35,10 +37,14 @@ export function createLogger(name: string): Logger {
       : {
           transport: {
             target: 'pino-pretty',
-            options: { colorize: true, translateTime: 'SYS:HH:MM:ss', ignore: 'pid,hostname' },
+            options: {
+              colorize: true, translateTime: 'SYS:HH:MM:ss', ignore: 'pid,hostname', destination: stderr ? 2 : 1,
+            },
           },
         }),
-  });
+  };
+  // A transport names its own destination; without one, pino takes it here.
+  return stderr && isProd ? pino(options, pino.destination(2)) : pino(options);
 }
 
 export type { Logger };

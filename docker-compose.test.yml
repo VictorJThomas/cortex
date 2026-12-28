@@ -1,0 +1,32 @@
+# Throwaway services for `pnpm test`: localhost only, data lives in memory.
+name: cortex-test
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: cortex
+      POSTGRES_PASSWORD: cortex_test
+      POSTGRES_DB: cortex_test
+    ports:
+      - "127.0.0.1:5434:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      # -h forces TCP, so the temporary server used during initdb does not count
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U cortex -d cortex_test"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6381:6379"
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

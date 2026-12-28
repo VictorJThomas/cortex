@@ -1,70 +1,33 @@
-import pLimit from 'p-limit';
-import { db, chunks, eq, isNull, and, sql } from '@cortex/db';
-import { VoyageClient, packBatches } from '@cortex/embeddings';
+import { VoyageClient, EMBED_MODEL, type VoyageUsage } from '@cortex/embeddings';
+import type { Embedder } from '@cortex/indexer/sync';
+import type { Logger } from '@cortex/shared/logger';
+import { voyageCost } from '@cortex/shared/pricing';
 
-const voyage = new VoyageClient(process.env.VOYAGE_API_KEY!);
-const CONCURRENCY = 3;
-
-interface EmbedProgress {
-  done: number;
-  total: number;
+export function voyageEmbedder(onUsage?: (usage: VoyageUsage) => void): Embedder {
+  const voyage = new VoyageClient(process.env.VOYAGE_API_KEY!);
+  return {
+    model: EMBED_MODEL,
+    embed: (texts, confirm) => voyage.embed(texts, 'document', { beforeRequest: confirm, onUsage }),
+  };
 }
 
-type ProgressCallback = (progress: EmbedProgress) => void | Promise<void>;
-
-export async function embedRepository(
-  repositoryId: string,
-  onProgress?: ProgressCallback,
-): Promise<void> {
-  // Fetch all unembedded chunks for this repo
-  const unembedded = await db
-    .select({ id: chunks.id, content: chunks.content })
-    .from(chunks)
-    .where(and(eq(chunks.repositoryId, repositoryId), isNull(chunks.embeddedAt)));
-
-  if (unembedded.length === 0) {
-    console.log(`[embed] no unembedded chunks for ${repositoryId}`);
-    return;
+/**
+ * Runs one job with an embedder of its own and logs what Voyage counted for it, when the job
+ * ends either way. One request without a count makes the totals unknown: a sum of the others
+ * would be too low. A job that stops before sending anything has not ended, it was not run.
+ */
+export async function withEmbeddingUsage(log: Logger, run: (embedder: Embedder) => Promise<void>): Promise<void> {
+  const used: VoyageUsage[] = [];
+  let done = false;
+  try {
+    await run(voyageEmbedder((usage) => used.push(usage)));
+    done = true;
+  } finally {
+    if (done || used.length) {
+      // Priced once from the total, which adding up the price of each request would not equal.
+      const tokens = used.reduce((sum, usage) => sum + (usage.tokens ?? NaN), 0);
+      const known = !Number.isNaN(tokens);
+      log.info({ tokens: known ? tokens : 'unknown', costUsd: known ? voyageCost(EMBED_MODEL, tokens) : 'unknown' }, 'embedding usage');
+    }
   }
-
-  console.log(`[embed] embedding ${unembedded.length} chunks for repo ${repositoryId}`);
-
-  const texts = unembedded.map((c) => c.content);
-  const batches = packBatches(texts);
-
-  const limit = pLimit(CONCURRENCY);
-  let done = 0;
-  let globalIdx = 0;
-
-  const tasks = batches.map((batch) => {
-    const batchStart = globalIdx;
-    const batchIds = unembedded.slice(batchStart, batchStart + batch.length).map((c) => c.id);
-    globalIdx += batch.length;
-
-    return limit(async () => {
-      const embeddings = await voyage.embed(batch, 'document');
-
-      // Batch update via UNNEST
-      const ids = batchIds.map((id) => `'${id}'`).join(',');
-      const vecs = embeddings.map((e) => `'[${e.join(',')}]'`).join(',');
-
-      await db.execute(sql`
-        UPDATE chunks SET
-          embedding = v.embedding::vector,
-          embedded_at = now()
-        FROM (
-          SELECT unnest(ARRAY[${sql.raw(ids)}]::uuid[]) AS id,
-                 unnest(ARRAY[${sql.raw(vecs)}]::vector[]) AS embedding
-        ) AS v
-        WHERE chunks.id = v.id
-      `);
-
-      done += batch.length;
-      if (onProgress) await onProgress({ done, total: unembedded.length });
-      console.log(`[embed] ${done}/${unembedded.length} chunks embedded`);
-    });
-  });
-
-  await Promise.all(tasks);
-  console.log(`[embed] done — ${done} chunks embedded for repo ${repositoryId}`);
 }

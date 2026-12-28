@@ -162,7 +162,7 @@ export async function loadConversation(conversationId: string): Promise<Anthropi
   // content and consecutive same-role turns, and a half-finished turn shouldn't
   // become conversation history for the next question.
   return rows
-    .filter((m) => m.content.length > 0)
+    .filter((m) => m.content.trim().length > 0)
     .map((m) => ({
       role: m.role as 'user' | 'assistant',
       content: m.content,

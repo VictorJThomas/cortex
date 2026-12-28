@@ -1,0 +1,32 @@
+/* Enter and exit for every overlay. Radix keeps an element mounted until its exit animation ends,
+   so these must be keyframes (a transition would be cut short). Components opt in with data-motion.
+   Travel is at most 8px, and --motion-base is 0ms under reduced motion, which removes the movement.
+   Import this file once from the theme stylesheet. Without it overlays still work, just without motion. */
+@keyframes di-overlay-in {
+  from { opacity: 0; translate: var(--di-x, 0px) var(--di-y, 0px); }
+}
+@keyframes di-overlay-out {
+  to { opacity: 0; translate: var(--di-x, 0px) var(--di-y, 0px); }
+}
+[data-motion]:not([data-state="closed"]) {
+  animation: di-overlay-in var(--motion-base, 140ms) var(--ease-enter, cubic-bezier(0, 0, 0.2, 1));
+}
+[data-motion][data-state="closed"] {
+  animation: di-overlay-out var(--motion-base, 140ms) var(--ease-exit, cubic-bezier(0.4, 0, 1, 1)) forwards;
+}
+/* The scrim fades only. */
+[data-motion="fade"] { --di-x: 0px; --di-y: 0px; }
+/* Popper content starts slightly towards the anchor it opens from. */
+[data-motion="pop"] { --di-y: 6px; }
+[data-motion="pop"][data-side="top"] { --di-x: 0px; --di-y: 4px; }
+[data-motion="pop"][data-side="bottom"] { --di-x: 0px; --di-y: -4px; }
+[data-motion="pop"][data-side="left"] { --di-x: 4px; --di-y: 0px; }
+[data-motion="pop"][data-side="right"] { --di-x: -4px; --di-y: 0px; }
+/* Centred dialogs rise 8px. */
+[data-motion="dialog"] { --di-x: 0px; --di-y: 8px; }
+[data-motion="slide"][data-side="right"] { --di-x: 8px; --di-y: 0px; }
+[data-motion="slide"][data-side="left"] { --di-x: -8px; --di-y: 0px; }
+[data-motion="slide"][data-side="bottom"] { --di-x: 0px; --di-y: 8px; }
+@media (max-width: 639.98px) {
+  [data-motion="slide"][data-bottom-mobile] { --di-x: 0px; --di-y: 8px; }
+}

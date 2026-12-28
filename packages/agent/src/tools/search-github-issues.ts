@@ -7,6 +7,7 @@ const handler: ToolHandler<Input> = async ({ query, state = 'all' }, ctx) => {
   const [repo] = await db.select().from(repositories)
     .where(eq(repositories.id, ctx.repositoryId)).limit(1);
   if (!repo) return { error: 'Repository not found' };
+  if (!repo.githubFullName) return { error: 'This source is not a GitHub repository' };
 
   const stateClause = state !== 'all' ? `is:${state}` : '';
   const q = encodeURIComponent(`repo:${repo.githubFullName} ${query} is:issue ${stateClause}`.trim());

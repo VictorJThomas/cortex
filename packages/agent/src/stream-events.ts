@@ -1,5 +1,16 @@
+/** One search result, without its content. `rank` is 1-based within its search. */
+export type SearchHit = {
+  filePath: string;
+  startLine: number;
+  endLine: number;
+  symbol: string | null;
+  symbolKind: string | null;
+  rank: number;
+  score: number;
+};
+
 export type ToolSummary =
-  | { kind: 'search'; query: string; resultCount: number; topFiles: string[] }
+  | { kind: 'search'; query: string; resultCount: number; topFiles: string[]; hits: SearchHit[] }
   | { kind: 'read_file'; filePath: string; lineRange: [number, number]; truncated: boolean }
   | { kind: 'list_directory'; directory: string; entryCount: number }
   | { kind: 'github_issues'; query: string; issueCount: number }

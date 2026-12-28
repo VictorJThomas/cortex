@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { EmptyState as BaseEmptyState } from '@/components/ui/empty-state';
 
 export function EmptyState({
   title,
@@ -9,11 +10,5 @@ export function EmptyState({
   message?: string;
   action?: ReactNode;
 }) {
-  return (
-    <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
-      <div className="text-base font-medium text-gray-700">{title}</div>
-      {message && <div className="max-w-sm text-sm text-gray-400">{message}</div>}
-      {action}
-    </div>
-  );
+  return <BaseEmptyState title={title} description={message} actions={action} />;
 }

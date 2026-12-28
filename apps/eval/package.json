@@ -8,8 +8,14 @@
     "@cortex/agent": "workspace:*",
     "@cortex/db": "workspace:*",
     "@cortex/evals": "workspace:*",
+    "@cortex/indexer": "workspace:*",
+    "@cortex/shared": "workspace:*",
     "commander": "^12.1.0",
-    "p-limit": "^6.1.0"
+    "p-limit": "^6.2.0"
   },
-  "devDependencies": { "typescript": "^5", "tsx": "^4.22.3", "@types/node": "^20" }
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  }
 }

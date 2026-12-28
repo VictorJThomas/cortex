@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { db, sql } from '@cortex/db';
-import { redis } from '../lib/redis';
+import { redis, withRedisDeadline } from '../lib/redis';
 
 export const health = new Hono();
 
@@ -19,7 +19,7 @@ async function timed(fn: () => Promise<unknown>): Promise<Check> {
 health.get('/', async (c) => {
   const [dbCheck, redisCheck] = await Promise.all([
     timed(() => db.execute(sql`SELECT 1`)),
-    timed(() => redis.ping()),
+    timed(() => withRedisDeadline(redis.ping())),
   ]);
 
   const ok = dbCheck.ok && redisCheck.ok;

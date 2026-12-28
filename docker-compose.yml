@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: cortex_dev
       POSTGRES_DB: cortex
     ports:
-      - "5433:5432"  # 5433 to avoid clashing with any local Postgres
+      - "127.0.0.1:5433:5432"  # 5433 to avoid clashing with any local Postgres
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -20,7 +20,7 @@ services:
     image: redis:7-alpine
     container_name: cortex-redis
     ports:
-      - "6380:6379"  # 6380 to avoid clashing
+      - "127.0.0.1:6380:6379"  # 6380 to avoid clashing
     volumes:
       - redis_data:/data
     healthcheck:

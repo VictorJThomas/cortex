@@ -1,7 +1,13 @@
 'use client';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { PROXY_BASE } from '@/lib/api';
+import { apiFetch } from '@/lib/api';
+import { load } from '@/lib/load';
+import { Button } from '@/components/ui/button';
+import { Field } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+
+const pickRepository = (body: unknown) => (body as { repository?: unknown } | null)?.repository;
 
 export function AddRepoForm() {
   const [url, setUrl] = useState('');
@@ -11,18 +17,22 @@ export function AddRepoForm() {
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     setError(null);
-    const res = await fetch(`${PROXY_BASE}/repositories`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ githubUrl: url }),
-    });
+    const result = await load(
+      () => apiFetch('/repositories', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ githubUrl: url }),
+      }),
+      pickRepository,
+    );
     setLoading(false);
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      setError(data.error ?? 'Failed to add repository');
+    if (!result.ok) {
+      setError(result.message);
+      // The repository was saved as failed: show it, with its retry button.
+      if (result.status === 503) router.refresh();
       return;
     }
     setUrl('');
@@ -30,23 +40,20 @@ export function AddRepoForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex gap-2 flex-wrap">
-      <input
-        type="url"
-        value={url}
-        onChange={(e) => setUrl(e.target.value)}
-        placeholder="https://github.com/honojs/hono"
-        className="flex-1 px-4 py-2 border rounded-md min-w-64"
-        required
-      />
-      <button
-        type="submit"
-        disabled={loading}
-        className="px-6 py-2 bg-black text-white rounded-md disabled:opacity-50"
-      >
-        {loading ? 'Adding...' : 'Add'}
-      </button>
-      {error && <p className="w-full text-red-600 text-sm mt-1">{error}</p>}
+    <form onSubmit={onSubmit}>
+      <Field label="GitHub repository URL" error={error}>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Input
+            type="url"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://github.com/honojs/hono"
+            className="min-w-0 sm:flex-1"
+            required
+          />
+          <Button type="submit" variant="primary" loading={loading}>Add</Button>
+        </div>
+      </Field>
     </form>
   );
 }

@@ -1,12 +1,18 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
-import { PROXY_BASE } from '@/lib/api';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import Link from 'next/link';
+import { CircleAlert, CircleCheck, CircleX, Clock, LoaderCircle } from 'lucide-react';
+import { apiFetch } from '@/lib/api';
+import { listOf, load } from '@/lib/load';
+import { createSequence, progressOf, repoName, statusChanges, statusText, type RepoName } from '@/lib/repo';
 import { EmptyState } from '@/components/empty';
+import { FocusHandoff } from '@/components/focus-handoff';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { count } from '@/lib/format';
 
-type Repo = {
+export type Repo = RepoName & {
   id: string;
-  githubFullName: string;
   status: string;
   statusMessage: string | null;
   chunkCount: number | null;
@@ -14,171 +20,206 @@ type Repo = {
 };
 
 const TERMINAL = new Set(['ready', 'failed']);
+const pickRepos = listOf<Repo>('repositories');
+// Any success status will do: the list is read again right after.
+const pickAccepted = () => true;
 
 export function RepoList({ repositories }: { repositories: Repo[] }) {
   const [repos, setRepos] = useState(repositories);
-  const pollCount = useRef(0);
+  const [pollError, setPollError] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  const [sequence] = useState(createSequence);
+  const listRef = useRef<HTMLUListElement>(null);
 
-  useEffect(() => {
+  // New props from the server replace the list (polling updates it in between).
+  const [prevRepositories, setPrevRepositories] = useState(repositories);
+  if (prevRepositories !== repositories) {
+    setPrevRepositories(repositories);
     setRepos(repositories);
-  }, [repositories]);
+    setPollError(null);
+  }
+
+  const [seen, setSeen] = useState(repos);
+  if (seen !== repos) {
+    setSeen(repos);
+    const changes = statusChanges(seen, repos);
+    if (changes) setAnnouncement(changes);
+  }
+
+  // A poll started before these props arrived is older than they are.
+  useEffect(() => {
+    sequence()();
+  }, [repositories, sequence]);
+
+  const refresh = useCallback(async () => {
+    const isLatest = sequence();
+    const result = await load(() => apiFetch('/repositories'), pickRepos);
+    if (!isLatest()) return;
+    if (result.ok) setRepos(result.data);
+    setPollError(result.ok ? null : result.message);
+  }, [sequence]);
 
   useEffect(() => {
     const hasInProgress = repos.some((r) => !TERMINAL.has(r.status));
     if (!hasInProgress) return;
 
-    const interval = setInterval(async () => {
-      pollCount.current += 1;
-      const res = await fetch(`${PROXY_BASE}/repositories`, {
-        credentials: 'include',
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setRepos(data.repositories);
-      }
-    }, 2000);
+    const interval = setInterval(refresh, 2000);
     return () => clearInterval(interval);
-  }, [repos]);
-
-  function handleRetry(repoId: string) {
-    setRepos((prev) =>
-      prev.map((r) =>
-        r.id === repoId ? { ...r, status: 'embedding', statusMessage: 'Retrying embedding...' } : r,
-      ),
-    );
-  }
-
-  if (repos.length === 0) {
-    return (
-      <EmptyState
-        title="No repositories yet"
-        message="Add a GitHub repository above to start asking questions about its code."
-      />
-    );
-  }
+  }, [repos, refresh]);
 
   return (
     <div className="space-y-2">
-      {repos.map((repo) => (
-        <RepoRow key={repo.id} repo={repo} onRetry={handleRetry} />
-      ))}
+      <p role="status" className="sr-only">{announcement}</p>
+      {pollError && (
+        <FocusHandoff to={listRef}>
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-label text-status-danger-text">
+            <CircleAlert aria-hidden className="size-4 shrink-0" />
+            <span className="min-w-0 break-words">Couldn&apos;t refresh, so this list may be out of date. {pollError}</span>
+            <Button size="sm" onClick={refresh}>Try again</Button>
+          </div>
+        </FocusHandoff>
+      )}
+      {repos.length === 0 ? (
+        <EmptyState
+          title="No repositories yet"
+          message="Add a public GitHub repository above to ask about its code."
+        />
+      ) : (
+        <ul
+          ref={listRef}
+          tabIndex={-1}
+          aria-label="Your repositories"
+          className="focus-ring divide-y divide-subtle rounded-card border border-subtle bg-surface"
+        >
+          {repos.map((repo) => (
+            <RepoRow key={repo.id} repo={repo} refresh={refresh} />
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
 
-function RepoRow({ repo, onRetry }: { repo: Repo; onRetry: (id: string) => void }) {
+const STUCK_AFTER_MS = 8000;
+
+function RepoRow({ repo, refresh }: { repo: Repo; refresh: () => Promise<void> }) {
   const isTerminal = TERMINAL.has(repo.status);
   const isPending = repo.status === 'pending';
-  const [stuckPolls, setStuckPolls] = useState(0);
-  const prevMessage = useRef(repo.statusMessage);
-  const [flash, setFlash] = useState(false);
-  const [retrying, setRetrying] = useState(false);
+  const [stuck, setStuck] = useState(false);
+  const linkRef = useRef<HTMLAnchorElement>(null);
+  const name = repoName(repo);
+  const progress = isTerminal ? null : progressOf(repo.statusMessage);
 
+  // A job still pending after a while usually means nothing is picking it up.
   useEffect(() => {
-    if (isTerminal) return;
-    if (repo.statusMessage !== prevMessage.current) {
-      prevMessage.current = repo.statusMessage;
-      setStuckPolls(0);
-      setFlash(true);
-      setTimeout(() => setFlash(false), 600);
-    } else {
-      setStuckPolls((n) => n + 1);
-    }
-  }, [repo.statusMessage, repo.status, isTerminal]);
-
-  async function handleRetryClick() {
-    setRetrying(true);
-    try {
-      const res = await fetch(`${PROXY_BASE}/repositories/${repo.id}/retry-embedding`, {
-        method: 'POST',
-        credentials: 'include',
-      });
-      if (res.ok) {
-        onRetry(repo.id);
-      }
-    } finally {
-      setRetrying(false);
-    }
-  }
+    if (!isPending) return;
+    const timer = setTimeout(() => setStuck(true), STUCK_AFTER_MS);
+    return () => {
+      clearTimeout(timer);
+      setStuck(false);
+    };
+  }, [isPending]);
 
   return (
-    <div className={`p-4 border rounded-md transition-colors ${flash ? 'bg-blue-50' : ''}`}>
-      <div className="flex justify-between items-start">
-        <div className="flex-1 min-w-0">
-          <Link href={`/dashboard/repositories/${repo.id}`} className="font-medium hover:underline">
-            {repo.githubFullName}
+    <li className="space-y-2 p-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+        <div className="min-w-0">
+          <Link
+            ref={linkRef}
+            href={`/dashboard/repositories/${repo.id}`}
+            className="focus-ring hit-area rounded-badge font-medium break-words text-primary hover:underline"
+          >
+            {name}
           </Link>
-
-          {repo.status === 'ready' && repo.chunkCount != null ? (
-            <p className="text-sm text-gray-500 mt-0.5">
-              {repo.fileCount} files · {repo.chunkCount} chunks
-            </p>
-          ) : repo.status === 'failed' ? (
-            <p className="text-sm text-red-600 mt-0.5 truncate">
-              {repo.statusMessage ?? 'Ingestion failed'}
-            </p>
-          ) : (
-            <p className={`text-sm mt-0.5 ${flash ? 'text-blue-700 font-medium' : 'text-gray-500'}`}>
-              {repo.statusMessage ?? repo.status}
-              {isPending && stuckPolls > 3 && (
-                <span className="ml-2 text-yellow-600">— waiting for worker</span>
-              )}
-            </p>
-          )}
+          <p className="mt-0.5 text-label break-words text-secondary">
+            {repo.status === 'ready' && repo.chunkCount != null
+              ? `${count(repo.fileCount ?? 0, 'file')} · ${count(repo.chunkCount, 'chunk')}`
+              : repo.status === 'failed'
+                ? <span className="text-status-danger-text">{repo.statusMessage ?? 'Ingestion failed'}</span>
+                : statusText(repo.status, repo.statusMessage, stuck)}
+          </p>
         </div>
 
-        <div className="ml-4 flex-shrink-0 flex items-center gap-2">
-          {repo.status === 'failed' && (
-            <button
-              onClick={handleRetryClick}
-              disabled={retrying}
-              className="text-xs px-2 py-1 rounded border border-red-300 text-red-600 hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {retrying ? 'Queuing…' : 'Retry embedding'}
-            </button>
-          )}
-          <StatusBadge status={repo.status} />
-        </div>
+        <StatusBadge status={repo.status} />
       </div>
 
-      {!isTerminal && (
-        <ProgressBar status={repo.status} />
+      <Retry repo={repo} name={name} refresh={refresh} focusTo={linkRef} />
+
+      {progress && (
+        <div
+          role="progressbar"
+          aria-label={`Progress for ${name}`}
+          aria-valuemin={0}
+          aria-valuemax={progress.total}
+          aria-valuenow={progress.done}
+          aria-valuetext={repo.statusMessage ?? undefined}
+          className="h-1 overflow-hidden rounded-full bg-sunken"
+        >
+          <div
+            className="h-full rounded-full bg-action-primary transition-[width] duration-150 motion-reduce:transition-none"
+            style={{ width: `${(progress.done / progress.total) * 100}%` }}
+          />
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** The button for a failed repository, and why the last press was refused. */
+export function Retry({ repo, name, refresh, focusTo }: {
+  repo: Repo;
+  name: string;
+  refresh: () => Promise<void>;
+  focusTo: RefObject<HTMLElement | null>;
+}) {
+  const [retrying, setRetrying] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onClick() {
+    setRetrying(true);
+    setError(null);
+    const result = await load(
+      () => apiFetch(`/repositories/${repo.id}/retry-embedding`, { method: 'POST' }),
+      pickAccepted,
+    );
+    if (!result.ok) setError(result.message);
+    // Read again either way: a refusal usually means the status has already moved on.
+    await refresh();
+    setRetrying(false);
+  }
+
+  const showError = error !== null && repo.status !== 'ready';
+  if (repo.status !== 'failed' && !showError) return null;
+
+  return (
+    <div className="space-y-2">
+      {repo.status === 'failed' && (
+        <FocusHandoff to={focusTo}>
+          <Button size="sm" onClick={onClick} loading={retrying} aria-label={`Try again: ${name}`}>
+            Try again
+          </Button>
+        </FocusHandoff>
+      )}
+      {showError && (
+        <p role="alert" className="flex items-start gap-1.5 text-label break-words text-status-danger-text">
+          <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <span className="min-w-0">Couldn&apos;t retry. {error}</span>
+        </p>
       )}
     </div>
   );
 }
 
-function ProgressBar({ status }: { status: string }) {
-  const steps = ['pending', 'cloning', 'chunking', 'embedding', 'ready'];
-  const idx = steps.indexOf(status);
-  const pct = idx < 0 ? 0 : Math.round(((idx + 1) / steps.length) * 100);
-
+export function StatusBadge({ status }: { status: string }) {
+  const [tone, Icon] =
+    status === 'ready' ? (['success', CircleCheck] as const)
+    : status === 'failed' ? (['danger', CircleX] as const)
+    : status === 'pending' ? (['neutral', Clock] as const)
+    : (['info', LoaderCircle] as const);
   return (
-    <div className="mt-2 h-1 bg-gray-100 rounded-full overflow-hidden">
-      <div
-        className="h-full bg-blue-500 rounded-full transition-all duration-500"
-        style={{ width: `${pct}%` }}
-      />
-    </div>
-  );
-}
-
-function StatusBadge({ status }: { status: string }) {
-  const colors: Record<string, string> = {
-    pending: 'bg-gray-100 text-gray-600',
-    cloning: 'bg-blue-100 text-blue-700',
-    chunking: 'bg-blue-100 text-blue-700',
-    embedding: 'bg-purple-100 text-purple-700',
-    ready: 'bg-green-100 text-green-700',
-    failed: 'bg-red-100 text-red-700',
-  };
-  const isActive = !TERMINAL.has(status) && status !== 'pending';
-  return (
-    <span className={`inline-flex items-center gap-1.5 px-2 py-1 rounded text-xs ${colors[status] ?? colors.pending}`}>
-      {isActive && (
-        <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" />
-      )}
+    <Badge tone={tone} className="self-start">
+      <Icon aria-hidden className={`size-3.5 ${Icon === LoaderCircle ? 'animate-spin motion-reduce:animate-none' : ''}`} />
       {status}
-    </span>
+    </Badge>
   );
 }

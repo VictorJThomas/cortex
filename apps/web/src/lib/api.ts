@@ -1,3 +1,5 @@
+import { REFUSED_SIGN_IN } from './session-gate';
+
 // Normalize an API base URL: strip trailing slash, prepend https:// if protocol missing.
 // Without a protocol, fetch() treats the value as a relative path and resolves it
 // against the current origin (e.g. vercel.app/api-host/repositories → 404).
@@ -33,7 +35,7 @@ export async function apiFetch(path: string, init?: RequestInit): Promise<Respon
     throw new OfflineError();
   }
   if (res.status === 401 && typeof window !== 'undefined') {
-    window.location.href = '/';
+    window.location.href = REFUSED_SIGN_IN;
     throw new Error('Unauthorized');
   }
   return res;

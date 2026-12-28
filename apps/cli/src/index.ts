@@ -1,15 +1,24 @@
-import { Command } from 'commander';
-import { db, repositories, eq } from '@cortex/db';
-import { vectorSearch, ftsSearch, hybridSearch, retrieve, VoyageClient } from '@cortex/embeddings';
-import type { RetrievedChunk } from '@cortex/embeddings';
-import {
-  runAgent, streamAgent,
-  searchCodebase, readFile, listDirectory, searchGithubIssues, webSearchDef,
-  saveTurn,
-  type Tool,
-} from '@cortex/agent';
+import { Command, Option } from 'commander';
+import type { RetrieveMode } from '@cortex/embeddings';
+import type { Tool } from '@cortex/agent';
+import { registerLocalCommands } from './local';
+import { registerBenchCommands } from './bench/command';
+
+// The database client takes its address from the environment when it is first imported,
+// and the local commands set their own. So nothing that opens it is imported up here.
+
+// fts is only the baseline of the evals.
+const MODES = ['bm25', 'vector', 'hybrid', 'full'] satisfies RetrieveMode[];
 
 const program = new Command();
+
+/** The CLI runs on the operator's machine: the scope is the one repository it names. */
+async function localScope(repo: { id: string; workspaceId: string }) {
+  const { resolveScope } = await import('@cortex/db');
+  const scope = await resolveScope({ mode: 'local', workspaceId: repo.workspaceId, sourceIds: [repo.id] });
+  if (!scope) throw new Error(`Repository not found: ${repo.id}`);
+  return scope;
+}
 
 program
   .name('cortex')
@@ -19,15 +28,19 @@ program
 program
   .command('query <repoName> <question>')
   .description('Query a repository with hybrid retrieval')
-  .option('-m, --mode <mode>', 'retrieval mode: vector | fts | hybrid | full', 'full')
+  .addOption(new Option('-m, --mode <mode>', 'retrieval mode')
+    .choices(MODES)
+    .default('full'))
   .option('-k, --top-k <n>', 'number of results to return', '5')
   .option('--no-rerank', 'skip cross-encoder reranking')
   .action(async (repoName: string, question: string, opts: { mode: string; topK: string; rerank: boolean }) => {
     const topK = Number(opts.topK);
-    const mode = opts.mode as 'vector' | 'fts' | 'hybrid' | 'full';
+    const mode = opts.mode as RetrieveMode;
+    const { db, repositories, eq } = await import('@cortex/db');
+    const { retrieve } = await import('@cortex/embeddings');
 
     const [repo] = await db
-      .select({ id: repositories.id, status: repositories.status })
+      .select({ id: repositories.id, workspaceId: repositories.workspaceId, status: repositories.status })
       .from(repositories)
       .where(eq(repositories.githubFullName, repoName))
       .limit(1);
@@ -44,44 +57,24 @@ program
 
     console.log(`\nQuerying "${repoName}" (${mode}) for: ${question}\n`);
 
-    let results: RetrievedChunk[];
     const t0 = Date.now();
-
-    if (mode === 'fts') {
-      results = await ftsSearch(repo.id, question, topK);
-    } else if (mode === 'vector') {
-      const voyage = new VoyageClient(process.env.VOYAGE_API_KEY!);
-      const [embedding] = await voyage.embed([question], 'query');
-      results = await vectorSearch(repo.id, embedding, topK);
-    } else if (mode === 'hybrid') {
-      const voyage = new VoyageClient(process.env.VOYAGE_API_KEY!);
-      const [embedding] = await voyage.embed([question], 'query');
-      const [vecResults, ftsResults] = await Promise.all([
-        vectorSearch(repo.id, embedding, 20),
-        ftsSearch(repo.id, question, 20),
-      ]);
-      results = hybridSearch(vecResults, ftsResults).slice(0, topK);
-    } else {
-      // full pipeline: hybrid + rerank
-      results = await retrieve(repo.id, question, {
-        mode: 'full',
-        rerank: opts.rerank,
-        rerankTopK: topK,
-        topK: 20,
-      });
-    }
-
+    const { evidence, degraded } = await retrieve(await localScope(repo), question, {
+      mode,
+      rerank: mode === 'full' && opts.rerank,
+      topK,
+    });
     const latency = Date.now() - t0;
-    console.log(`${results.length} results in ${latency}ms\n`);
+    console.log(`${evidence.length} results in ${latency}ms\n`);
+    for (const reason of degraded) console.warn(reason);
     console.log('─'.repeat(80));
 
-    for (let i = 0; i < results.length; i++) {
-      const c = results[i];
-      const header = c.symbolName
-        ? `[${i + 1}] ${c.filePath} — ${c.symbolKind}: ${c.symbolName} (L${c.startLine}–${c.endLine})`
-        : `[${i + 1}] ${c.filePath} (L${c.startLine}–${c.endLine})`;
+    for (let i = 0; i < evidence.length; i++) {
+      const c = evidence[i];
+      const header = c.symbol
+        ? `[${i + 1}] ${c.path} — ${c.symbolKind}: ${c.symbol} (L${c.startLine}–${c.endLine})`
+        : `[${i + 1}] ${c.path} (L${c.startLine}–${c.endLine})`;
       console.log(header);
-      console.log(`    score: ${c.score.toFixed(4)}  tokens: ${c.tokenCount ?? '?'}`);
+      console.log(`    score: ${(c.provenance.rerank?.score ?? c.provenance.rrf).toFixed(4)}  tokens: ${c.tokenCount ?? '?'}`);
       console.log();
       const preview = c.content.slice(0, 400).replace(/\n/g, '\n    ');
       console.log(`    ${preview}${c.content.length > 400 ? '\n    …' : ''}`);
@@ -98,6 +91,10 @@ program
   .description('Ask Cortex a question. Runs the full agent loop and prints the trace.')
   .option('-q, --quiet', 'only print the final answer')
   .action(async (repoName: string, question: string, opts: { quiet?: boolean }) => {
+    const { db, repositories, eq } = await import('@cortex/db');
+    const {
+      runAgent, saveTurn, searchCodebase, readFile, listDirectory, searchGithubIssues, webSearchDef,
+    } = await import('@cortex/agent');
     const [repo] = await db
       .select()
       .from(repositories)
@@ -114,7 +111,7 @@ program
       question,
       tools,
       serverTools: [webSearchDef],
-      ctx: { repositoryId: repo.id, userId: SYSTEM_USER_ID },
+      ctx: { scope: await localScope(repo), repositoryId: repo.id, userId: SYSTEM_USER_ID },
     });
 
     if (!opts.quiet) {
@@ -163,6 +160,10 @@ program
   .command('stream-test <repoName> <question>')
   .description('Smoke test streamAgent — prints text deltas + tool events live.')
   .action(async (repoName: string, question: string) => {
+    const { db, repositories, eq } = await import('@cortex/db');
+    const {
+      streamAgent, searchCodebase, readFile, listDirectory, searchGithubIssues, webSearchDef,
+    } = await import('@cortex/agent');
     const [repo] = await db.select().from(repositories).where(eq(repositories.githubFullName, repoName)).limit(1);
     if (!repo) { console.error('repo not found'); process.exit(1); }
 
@@ -170,7 +171,7 @@ program
       question,
       tools: [searchCodebase, readFile, listDirectory, searchGithubIssues],
       serverTools: [webSearchDef],
-      ctx: { repositoryId: repo.id, userId: SYSTEM_USER_ID },
+      ctx: { scope: await localScope(repo), repositoryId: repo.id, userId: SYSTEM_USER_ID },
     });
 
     let res = await gen.next();
@@ -184,6 +185,9 @@ program
     console.log(res.value.usage);
     process.exit(0);
   });
+
+registerLocalCommands(program);
+registerBenchCommands(program);
 
 program.parseAsync(process.argv).catch((err) => {
   console.error(err);

@@ -4,15 +4,29 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./demo-recording": "./src/demo-recording.ts",
+    "./eval-metrics": "./src/eval-metrics.ts",
+    "./local-config": "./src/local-config.ts",
     "./logger": "./src/logger.ts",
-    "./pricing": "./src/pricing.ts"
+    "./pricing": "./src/pricing.ts",
+    "./voyage-batches": "./src/voyage-batches.ts",
+    "./voyage-models": "./src/voyage-models.ts"
+  },
+  "typesVersions": {
+    "*": {
+      "local-config": ["./src/local-config.ts"],
+      "logger": ["./src/logger.ts"],
+      "pricing": ["./src/pricing.ts"],
+      "voyage-batches": ["./src/voyage-batches.ts"],
+      "voyage-models": ["./src/voyage-models.ts"]
+    }
   },
   "dependencies": {
-    "pino": "^9.6.0"
+    "pino": "^9.14.0"
   },
   "devDependencies": {
-    "pino-pretty": "^13.0.0",
-    "@types/node": "^20",
-    "typescript": "^5"
+    "@types/node": "^20.19.43",
+    "pino-pretty": "^13.2.0",
+    "typescript": "^5.9.3"
   }
 }

@@ -1,22 +1,34 @@
 import { db, evalDatasets, evalExamples, evalRuns, evalResults, eq } from '@cortex/db';
-import { runAgent, searchCodebase, readFile, listDirectory, extractRetrievedChunkIds } from '@cortex/agent';
+import { runAgent, searchCodebase, readFile, listDirectory, extractRetrievedChunkIds, emptyUsage } from '@cortex/agent';
 import { judgeAnswer, aggregateJudgeScores } from './judge';
-import { computeRetrievalMetrics, aggregateRetrievalMetrics } from './metrics';
+import { resolveGold } from './anchors';
+import { evalScope, modelsUsed, patientRetrieval } from './scope';
+import { computeRetrievalMetrics, aggregateRetrievalMetrics, countUnscored } from './metrics';
 import { computeCost } from '@cortex/shared/pricing';
 import pLimit from 'p-limit';
 import { execSync } from 'node:child_process';
 
 export type RunConfig = {
   name: string;
-  retrievalMode: 'vector' | 'fts' | 'hybrid' | 'full';
+  retrievalMode: 'bm25' | 'vector' | 'fts' | 'hybrid' | 'full';
   topK: number;
   rerankTopK?: number;
   rrfK?: number;
   agentModel: string;
   maxIterations: number;
   maxInputTokens?: number;
+  /** USD per example, for the agent only: the judge and Voyage are not in it. */
+  maxCostUsd?: number;
   judgeEnabled: boolean;
 };
+
+/** The value of `eval:run --max-cost-usd`. */
+export function parseMaxCostUsd(value: string, judge: boolean): number {
+  const usd = Number(value);
+  if (!Number.isFinite(usd) || usd <= 0) throw new Error('--max-cost-usd takes a positive number of US dollars');
+  if (judge) throw new Error('--max-cost-usd does not cover the judge: add --no-judge');
+  return usd;
+}
 
 export async function runFullEval(datasetId: string, config: RunConfig, concurrency = 3, resumeRunId?: string) {
   const [dataset] = await db.select().from(evalDatasets).where(eq(evalDatasets.id, datasetId)).limit(1);
@@ -31,6 +43,19 @@ export async function runFullEval(datasetId: string, config: RunConfig, concurre
   if (resumeRunId) {
     const [existing] = await db.select().from(evalRuns).where(eq(evalRuns.id, resumeRunId)).limit(1);
     if (!existing) throw new Error(`Run not found: ${resumeRunId}`);
+    // One summary must not mix kinds of run or ways of scoring.
+    const kind = (existing.config as { kind?: string }).kind;
+    if (kind !== 'agent') {
+      const why = kind === 'retrieval' ? 'it is a retrieval run' : 'it was stored with the older scoring';
+      throw new Error(`Run ${resumeRunId} cannot be resumed: ${why}. Start a new run.`);
+    }
+    const stored = existing.config as { embedModel?: string; rerankModel?: string };
+    const current = modelsUsed('full');
+    if (stored.embedModel !== current.embedModel || stored.rerankModel !== current.rerankModel) {
+      const used = `${stored.embedModel ?? 'not recorded'} and ${stored.rerankModel ?? 'not recorded'}`;
+      throw new Error(`Run ${resumeRunId} cannot be resumed: its models (${used}) are not the current ones `
+        + `(${current.embedModel} and ${current.rerankModel}). Start a new run.`);
+    }
     run = existing;
     const done = await db.select({ exampleId: evalResults.exampleId }).from(evalResults).where(eq(evalResults.runId, run.id));
     doneIds = new Set(done.map((d) => d.exampleId));
@@ -39,17 +64,32 @@ export async function runFullEval(datasetId: string, config: RunConfig, concurre
     let gitSha = '';
     try { gitSha = execSync('git rev-parse HEAD').toString().trim(); } catch {}
     [run] = await db.insert(evalRuns).values({
-      datasetId, name: config.name, config, gitSha, exampleCount: examples.length,
+      datasetId, name: config.name, gitSha, exampleCount: examples.length,
+      // The agent's search tool always runs the full mode.
+      config: { ...config, ...modelsUsed('full'), kind: 'agent' },
     }).returning();
     console.log(`Run ${run.id} (${config.name}) starting on ${examples.length} examples...`);
   }
 
+  const scope = await evalScope(dataset.repositoryId);
+  const retrieval = patientRetrieval();
   const todo = examples.filter((ex) => !doneIds.has(ex.id));
   const limit = pLimit(concurrency);
   let failed = 0;
 
   await Promise.all(todo.map((ex, i) => limit(async () => {
+   // Kept outside the try: an example that throws has still been billed.
+   const usage = emptyUsage();
+   const spend = { unknownUsd: 0 };
+   const usedUsd = () => spend.unknownUsd + computeCost(
+     usage.totalInputTokens, usage.cacheReadTokens, usage.totalOutputTokens, 'claude-sonnet-4-6', usage.cacheWriteTokens,
+   );
    try {
+    // Before the paid call: an example whose gold cannot be read must not cost anything.
+    const gold = await resolveGold(dataset.repositoryId, ex);
+    for (const { path, quote, reason } of gold.unresolved) console.warn(`  Unresolved anchor (${reason}) ${path}: ${JSON.stringify(quote)}`);
+    if (gold.missingChunkIds.length > 0) console.warn(`  Unscored ${ex.id}: golden chunks no longer indexed: ${gold.missingChunkIds.join(', ')}`);
+
     const start = Date.now();
     const retrievalLatency = 0;
 
@@ -59,22 +99,26 @@ export async function runFullEval(datasetId: string, config: RunConfig, concurre
     const agentResult = await runAgent({
       question: ex.question,
       tools: [searchCodebase, readFile, listDirectory],
-      ctx: { repositoryId: dataset.repositoryId, userId: 'eval' },
-      opts: { model: config.agentModel, maxIterations: config.maxIterations, totalTimeoutMs: 360_000, maxInputTokens: config.maxInputTokens ?? 400_000 },
+      ctx: { scope, retrieval, repositoryId: dataset.repositoryId, userId: 'eval' },
+      opts: {
+        model: config.agentModel, maxIterations: config.maxIterations, totalTimeoutMs: 360_000,
+        maxInputTokens: config.maxInputTokens ?? 400_000, maxCostUsd: config.maxCostUsd,
+      },
+      usage,
+      spend,
     });
     const latencyMs = Date.now() - start;
+    // An answer built on a fallback or a failed search would be summarised as a normal one.
+    // Nothing is stored, so --resume tries the example again.
+    const degraded = searchProblems(agentResult.trace);
+    if (degraded.length > 0) throw new Error(`Retrieval degraded, example not recorded: ${degraded.join('; ')}`);
 
     // Extract retrieved chunks from the trace (search_codebase calls)
     const retrievedChunkIds = extractRetrievedChunkIds(agentResult.trace);
     const retrievedSnippets = extractRetrievedSnippets(agentResult.trace, 5);
     const retrievedFiles = retrievedSnippets.map((s) => s.filePath);
 
-    const retrievalMetrics = computeRetrievalMetrics(
-      retrievedChunkIds,
-      retrievedFiles,
-      ex.goldenChunkIds ?? [],
-      ex.goldenFiles ?? [],
-    );
+    const retrievalMetrics = computeRetrievalMetrics(retrievedChunkIds, retrievedFiles, gold);
 
     let judgeScores: Awaited<ReturnType<typeof judgeAnswer>> | null = null;
     if (config.judgeEnabled) {
@@ -95,6 +139,8 @@ export async function runFullEval(datasetId: string, config: RunConfig, concurre
       agentResult.usage.totalInputTokens,
       agentResult.usage.cacheReadTokens,
       agentResult.usage.totalOutputTokens,
+      'claude-sonnet-4-6',
+      agentResult.usage.cacheWriteTokens,
     );
 
     await db.insert(evalResults).values({
@@ -113,12 +159,14 @@ export async function runFullEval(datasetId: string, config: RunConfig, concurre
       costUsd,
     });
 
-    console.log(`  [${i + 1}/${todo.length}] ${ex.question.slice(0, 60)}... · ${latencyMs}ms · $${costUsd.toFixed(4)}`);
+    console.log(`  [${i + 1}/${todo.length}] ${ex.question.slice(0, 60)}... · ${latencyMs}ms · $${costUsd.toFixed(4)}`
+      + (spend.unknownUsd > 0 ? ` (plus up to $${spend.unknownUsd.toFixed(4)} for failed requests)` : ''));
    } catch (err) {
     // One example failing (rate limit, credit exhaustion, transient API error) must
     // not abort the whole batch and lose the run summary. Record + continue.
     failed++;
     console.warn(`  [${i + 1}/${todo.length}] FAILED ${ex.id}: ${err instanceof Error ? err.message : String(err)}`);
+    if (config.maxCostUsd !== undefined) console.warn(`  Not stored; it had used about $${usedUsd().toFixed(4)}.`);
    }
   })));
 
@@ -133,15 +181,15 @@ export async function runFullEval(datasetId: string, config: RunConfig, concurre
   }).from(evalResults).where(eq(evalResults.runId, run.id));
   if (persisted.length === 0) throw new Error('No results to summarize (all examples failed).');
 
-  const retrievalAgg = aggregateRetrievalMetrics(
-    persisted.map((r) => r.retrievalMetrics as ReturnType<typeof computeRetrievalMetrics>),
-  );
+  const retrievalAgg = aggregateRetrievalMetrics(persisted.map((r) => r.retrievalMetrics));
+  const counts = countUnscored(persisted.map((r) => r.retrievalMetrics));
   const judgeAgg = aggregateJudgeScores(
     persisted.map((r) => r.judgeScores).filter((j): j is NonNullable<typeof j> => Boolean(j)) as Awaited<ReturnType<typeof judgeAnswer>>[],
   );
 
   const summary = {
     retrieval: retrievalAgg,
+    ...counts,
     judge: judgeAgg,
     latency_p50_ms: percentile(persisted.map((l) => l.latencyMs ?? 0), 0.5),
     latency_p95_ms: percentile(persisted.map((l) => l.latencyMs ?? 0), 0.95),
@@ -154,8 +202,9 @@ export async function runFullEval(datasetId: string, config: RunConfig, concurre
   await db.update(evalRuns).set({ finishedAt: new Date(), summary }).where(eq(evalRuns.id, run.id));
 
   console.log(`\n=== Run ${run.id} complete ===`);
-  console.log(`Recall@5: ${(retrievalAgg.recall_at_5_mean * 100).toFixed(1)}%`);
-  console.log(`MRR: ${retrievalAgg.mrr_mean.toFixed(3)}`);
+  console.log(`Scored: ${retrievalAgg.count}/${persisted.length} · Unscored: ${counts.unscored} · Unresolved anchors: ${counts.unresolved_anchors}`);
+  console.log(`Hit rate@5: ${percent(retrievalAgg.hit_rate_at_k[5])} · Recall@5: ${percent(retrievalAgg.recall_at_k[5])}`);
+  console.log(`MRR: ${retrievalAgg.mrr?.toFixed(3) ?? '-'}`);
   console.log(`Faithfulness: ${judgeAgg.faithfulness_mean.toFixed(2)}`);
   console.log(`Relevance: ${judgeAgg.relevance_mean.toFixed(2)}`);
   console.log(`Citation accuracy: ${judgeAgg.citation_accuracy_mean.toFixed(2)}`);
@@ -165,11 +214,26 @@ export async function runFullEval(datasetId: string, config: RunConfig, concurre
   return run.id;
 }
 
+export function percent(value: number | undefined): string {
+  return value === undefined ? '-' : `${(value * 100).toFixed(1)}%`;
+}
+
 function percentile(xs: number[], p: number): number {
   if (xs.length === 0) return 0;
   const sorted = [...xs].sort((a, b) => a - b);
   const idx = Math.floor(sorted.length * p);
   return sorted[Math.min(idx, sorted.length - 1)];
+}
+
+/** Why any search of a trace was not a full one. */
+function searchProblems(trace: unknown[]): string[] {
+  const reasons = new Set<string>();
+  for (const ev of trace as Array<{ type?: string; toolName?: string; isError?: boolean; output?: unknown }>) {
+    if (ev.type !== 'tool_result' || ev.toolName !== 'search_codebase') continue;
+    if (ev.isError) reasons.add(String(ev.output));
+    else for (const reason of (ev.output as { degraded?: string[] }).degraded ?? []) reasons.add(reason);
+  }
+  return [...reasons];
 }
 
 // extractRetrievedChunkIds is imported from @cortex/agent; this is the snippet

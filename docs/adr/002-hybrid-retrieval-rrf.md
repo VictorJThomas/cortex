@@ -1,6 +1,8 @@
 # ADR-002: Hybrid retrieval via Reciprocal Rank Fusion
 
-**Status:** Accepted
+**Status:** Accepted. Amended by [ADR-010](010-bm25-in-process.md): BM25 replaced
+Postgres full-text search as the keyword channel. The text and figures below
+describe the earlier setup.
 **Date:** 2026-06-04
 
 ## Context

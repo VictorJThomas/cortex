@@ -5,13 +5,18 @@
   "packageManager": "pnpm@10.7.0",
   "dependencies": {
     "@cortex/agent": "workspace:*",
+    "@cortex/context": "workspace:*",
     "@cortex/db": "workspace:*",
     "@cortex/embeddings": "workspace:*",
+    "@cortex/evals": "workspace:*",
+    "@cortex/indexer": "workspace:*",
+    "@cortex/local": "workspace:*",
+    "@cortex/shared": "workspace:*",
     "commander": "^12.1.0"
   },
   "devDependencies": {
-    "@types/node": "^20",
-    "tsx": "^4.22.3",
-    "typescript": "^5"
+    "@types/node": "^20.19.43",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
   }
 }

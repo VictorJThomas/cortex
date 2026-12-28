@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, timestamp, integer, primaryKey, index, uniqueIndex, customType, jsonb, doublePrecision } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, timestamp, integer, primaryKey, index, uniqueIndex, customType, jsonb, doublePrecision, boolean } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
 
 // Auth.js tables — names match Auth.js DrizzleAdapter expectations
@@ -68,7 +68,7 @@ export const workspaceMembers = pgTable('workspace_members', {
 // UTC day upserts a single row. `day` is a 'YYYY-MM-DD' text key.
 export const workspaceUsage = pgTable('workspace_usage', {
   workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
-  day: text('day').notNull(), // UTC 'YYYY-MM-DD'
+  day: text('day').notNull(), // UTC 'YYYY-MM-DD', or 'hold:<id>' while a turn is running
   costUsd: doublePrecision('cost_usd').notNull().default(0),
   requestCount: integer('request_count').notNull().default(0),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -105,12 +105,23 @@ export const vector = customType<{ data: number[]; driverData: string }>({
 export const repositories = pgTable('repositories', {
   id: uuid('id').defaultRandom().primaryKey(),
   workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
-  githubFullName: text('github_full_name').notNull(), // "honojs/hono"
-  githubUrl: text('github_url').notNull(),
+  // Nullable only so that rows written by code predating this column stay valid.
+  name: text('name'),
+  kind: text('kind').notNull().default('github'), // 'github' | 'local'
+  rootPath: text('root_path'), // local sources
+  // Defaults to true for GitHub sources; code that creates a local source sets false.
+  embedEnabled: boolean('embed_enabled').notNull().default(true),
+  lastSyncedAt: timestamp('last_synced_at'),
+  lastError: text('last_error'),
+  githubFullName: text('github_full_name'), // "honojs/hono"; null for local sources
+  githubUrl: text('github_url'),
   defaultBranch: text('default_branch'),
   sourceType: text('source_type').notNull().default('manual_clone'), // 'manual_clone' | 'github_app'
   installationId: text('installation_id'), // Phase 2
   lastSyncedCommitSha: text('last_synced_commit_sha'),
+  // Local sources: what of the config the index was last synced for. Null: never recorded.
+  // Empty: a sync for another config has started since.
+  syncedConfig: text('synced_config'),
   status: text('status').notNull().default('pending'), // 'pending' | 'cloning' | 'chunking' | 'embedding' | 'ready' | 'failed'
   statusMessage: text('status_message'),
   fileCount: integer('file_count'),
@@ -120,29 +131,53 @@ export const repositories = pgTable('repositories', {
 }, (table) => ({
   workspaceIdx: index('repositories_workspace_idx').on(table.workspaceId),
   uniqueName: uniqueIndex('repositories_workspace_name_unique').on(table.workspaceId, table.githubFullName),
+  uniqueSourceName: uniqueIndex('repositories_workspace_source_name_unique').on(table.workspaceId, table.name),
+}));
+
+// Whole source files; chunks are derived from them.
+export const documents = pgTable('documents', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  repositoryId: uuid('repository_id').notNull().references(() => repositories.id, { onDelete: 'cascade' }),
+  path: text('path').notNull(),
+  fileType: text('file_type').notNull(), // 'code' | 'markdown' | 'config'
+  language: text('language'),
+  content: text('content').notNull(),
+  contentHash: text('content_hash').notNull(),
+  size: integer('size').notNull(),
+  mtimeMs: doublePrecision('mtime_ms'), // fs.Stats.mtimeMs has a fraction
+  sourceRef: text('source_ref'), // commit SHA, or null for a working copy
+  indexedAt: timestamp('indexed_at').defaultNow().notNull(),
+}, (table) => ({
+  uniquePath: uniqueIndex('documents_repo_path_unique').on(table.repositoryId, table.path),
 }));
 
 export const chunks = pgTable('chunks', {
   id: uuid('id').defaultRandom().primaryKey(),
   repositoryId: uuid('repository_id').notNull().references(() => repositories.id, { onDelete: 'cascade' }),
+  documentId: uuid('document_id').references(() => documents.id, { onDelete: 'cascade' }),
   filePath: text('file_path').notNull(),
   fileType: text('file_type').notNull(), // 'code' | 'markdown' | 'config'
   language: text('language'),
   symbolName: text('symbol_name'),
   symbolKind: text('symbol_kind'), // 'function' | 'class' | 'method' | 'heading' | 'block'
   startLine: integer('start_line').notNull(),
+  // Position among the chunks of one very long line, which all share a start line.
+  part: integer('part').notNull().default(0),
   endLine: integer('end_line').notNull(),
   content: text('content').notNull(),
   contentHash: text('content_hash').notNull(),
   tokenCount: integer('token_count'),
   embedding: vector('embedding'),
   embeddedAt: timestamp('embedded_at'),
+  embedModel: text('embed_model'),
+  embedHash: text('embed_hash'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => ({
   repoIdx: index('chunks_repo_idx').on(table.repositoryId),
   repoPathIdx: index('chunks_repo_path_idx').on(table.repositoryId, table.filePath),
+  documentIdx: index('chunks_document_idx').on(table.documentId), // for the cascade
   // For idempotent re-ingestion in Phase 2
-  uniqueChunk: uniqueIndex('chunks_unique_position').on(table.repositoryId, table.filePath, table.startLine),
+  uniqueChunk: uniqueIndex('chunks_unique_position').on(table.repositoryId, table.filePath, table.startLine, table.part),
 }));
 
 export const ingestionJobs = pgTable('ingestion_jobs', {
@@ -208,6 +243,7 @@ export const evalExamples = pgTable('eval_examples', {
   referenceAnswer: text('reference_answer'),
   goldenChunkIds: uuid('golden_chunk_ids').array(),
   goldenFiles: text('golden_files').array(),
+  goldenAnchors: jsonb('golden_anchors'), // [{ path, quote }]
   tags: text('tags').array(),
   difficulty: text('difficulty'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -245,3 +281,21 @@ export const evalResults = pgTable('eval_results', {
   runIdx: index('eval_results_run_idx').on(t.runId),
   exampleIdx: index('eval_results_example_idx').on(t.exampleId),
 }));
+
+// One row per assembled context pack. Items keep paths and lines, because chunk ids change.
+export const contextPacks = pgTable('context_packs', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  strategy: text('strategy').notNull(),
+  task: text('task').notNull(),
+  scope: jsonb('scope').notNull(),
+  config: jsonb('config').notNull(),
+  items: jsonb('items').notNull(),
+  excluded: jsonb('excluded').notNull(),
+  tokens: integer('tokens').notNull(),
+  latencyMs: integer('latency_ms').notNull(),
+  costUsd: doublePrecision('cost_usd'), // null when something was spent and the amount is not known
+  degraded: text('degraded').array().notNull().default([]),
+  verdict: text('verdict'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+}, (t) => ({ workspaceIdx: index('context_packs_workspace_idx').on(t.workspaceId) }));

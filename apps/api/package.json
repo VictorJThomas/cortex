@@ -5,7 +5,7 @@
   "packageManager": "pnpm@10.7.0",
   "scripts": {
     "dev": "dotenv -e ../../.env.local -e .env.local -- tsx watch src/index.ts",
-    "build": "tsc --project tsconfig.json",
+    "build": "tsc --project tsconfig.build.json",
     "start": "tsx src/index.ts"
   },
   "dependencies": {
@@ -14,18 +14,19 @@
     "@cortex/embeddings": "workspace:*",
     "@cortex/queue": "workspace:*",
     "@cortex/shared": "workspace:*",
-    "@hono/node-server": "^2.0.3",
+    "@hono/node-server": "^2.1.13",
     "@hono/zod-validator": "^0.5.0",
-    "drizzle-orm": "^0.45.2",
-    "hono": "^4.12.22",
-    "ioredis": "^5.4.1",
-    "pino": "^9.6.0",
-    "pino-pretty": "^13.0.0",
-    "tsx": "^4.22.3",
-    "zod": "^3.25.0"
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.28",
+    "ioredis": "^5.11.1",
+    "pino": "^9.14.0",
+    "pino-pretty": "^13.2.0",
+    "tsx": "^4.23.16",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
-    "@types/node": "^20",
-    "typescript": "^5"
+    "@cortex/indexer": "workspace:*",
+    "@types/node": "^20.19.43",
+    "typescript": "^5.9.3"
   }
 }

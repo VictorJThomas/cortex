@@ -1,4 +1,4 @@
-import { db, chunks, eq, and, sql } from '@cortex/db';
+import { readIndexedFile } from './file-lines';
 import type { Tool, ToolHandler } from './types';
 
 type Input = { file_path: string; start_line?: number; end_line?: number };
@@ -6,33 +6,12 @@ type Input = { file_path: string; start_line?: number; end_line?: number };
 const MAX_LINES = 500;
 
 const handler: ToolHandler<Input> = async ({ file_path, start_line, end_line }, ctx) => {
-  // Normalize to forward slashes; use SQL replace so it works regardless of stored separator
-  const normalizedPath = file_path.replace(/\\/g, '/');
-  const fileChunks = await db
-    .select()
-    .from(chunks)
-    .where(and(
-      eq(chunks.repositoryId, ctx.repositoryId),
-      sql`replace(${chunks.filePath}, chr(92), '/') = ${normalizedPath}`,
-    ))
-    .orderBy(chunks.startLine);
-
-  if (fileChunks.length === 0) {
+  const file = await readIndexedFile(ctx.scope, ctx.repositoryId, file_path);
+  if (!file) {
     return { error: `File not found in indexed repository: ${file_path}` };
   }
 
-  // Reassemble. Chunks may overlap at boundaries — dedup by line number.
-  const lineMap = new Map<number, string>();
-  for (const c of fileChunks) {
-    const lines = c.content.split('\n');
-    for (let i = 0; i < lines.length; i++) {
-      const lineNum = c.startLine + i;
-      if (!lineMap.has(lineNum)) lineMap.set(lineNum, lines[i]);
-    }
-  }
-
-  const sortedLineNums = Array.from(lineMap.keys()).sort((a, b) => a - b);
-  const totalLines = sortedLineNums[sortedLineNums.length - 1];
+  const { lines, totalLines, exact } = file;
 
   const requestedStart = start_line ?? 1;
   const requestedEnd = end_line ?? totalLines;
@@ -40,10 +19,14 @@ const handler: ToolHandler<Input> = async ({ file_path, start_line, end_line }, 
 
   const out: string[] = [];
   for (let n = requestedStart; n <= effectiveEnd; n++) {
-    if (lineMap.has(n)) out.push(`${n.toString().padStart(4)}  ${lineMap.get(n)}`);
+    if (lines.has(n)) out.push(`${n.toString().padStart(4)}  ${lines.get(n)}`);
   }
 
   const truncated = effectiveEnd < requestedEnd;
+  const notes = [
+    ...(exact ? [] : ['Rebuilt from the search index, not the file itself: some lines may be missing or differ.']),
+    ...(truncated ? [`Truncated to ${MAX_LINES} lines. Request a narrower range.`] : []),
+  ];
   return {
     file_path,
     start_line: requestedStart,
@@ -51,7 +34,7 @@ const handler: ToolHandler<Input> = async ({ file_path, start_line, end_line }, 
     total_lines: totalLines,
     truncated,
     content: out.join('\n'),
-    ...(truncated ? { note: `Truncated to ${MAX_LINES} lines. Request a narrower range.` } : {}),
+    ...(notes.length ? { note: notes.join(' ') } : {}),
   };
 };
 

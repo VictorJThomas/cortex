@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
 import { db, workspaces, workspaceMembers, workspaceUsage, users, eq, and, sql } from '@cortex/db';
 import { requireAuth, type AuthVariables } from '../middleware/auth';
-import { DAILY_CAP_USD } from '../lib/usage';
+import { DAILY_CAP_USD, HOLD_PREFIX } from '../lib/usage';
+import { isUuid } from '../lib/ids';
 
 export const workspacesRoute = new Hono<AuthVariables>();
 workspacesRoute.use('*', requireAuth);
@@ -31,8 +32,9 @@ workspacesRoute.get('/', async (c) => {
 workspacesRoute.put('/active', async (c) => {
   const user = c.get('user');
   const body = await c.req.json().catch(() => ({}));
-  const { workspaceId } = body as { workspaceId?: string };
+  const workspaceId = (body as { workspaceId?: string } | null)?.workspaceId;
   if (!workspaceId) return c.json({ error: 'workspaceId required' }, 400);
+  if (!isUuid(workspaceId)) return c.json({ error: 'Not found' }, 404);
 
   const role = await membershipRole(user.id, workspaceId);
   if (!role) return c.json({ error: 'Not found' }, 404);
@@ -47,17 +49,23 @@ workspacesRoute.get('/:id/usage', async (c) => {
   const param = c.req.param('id');
   const workspaceId = param === 'current' ? c.get('workspaceId') : param;
   if (!workspaceId) return c.json({ error: 'No active workspace' }, 404);
+  if (!isUuid(workspaceId)) return c.json({ error: 'Not found' }, 404);
 
   const role = await membershipRole(user.id, workspaceId);
   if (!role) return c.json({ error: 'Not found' }, 404);
 
-  const days = Math.min(365, Math.max(1, Number(c.req.query('days') ?? 30)));
+  const days = Math.min(365, Math.max(1, Number(c.req.query('days') ?? 30) || 30));
   const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
   const rows = await db
     .select({ day: workspaceUsage.day, costUsd: workspaceUsage.costUsd, requestCount: workspaceUsage.requestCount })
     .from(workspaceUsage)
-    .where(and(eq(workspaceUsage.workspaceId, workspaceId), sql`${workspaceUsage.day} >= ${cutoff}`))
+    .where(and(
+      eq(workspaceUsage.workspaceId, workspaceId),
+      sql`${workspaceUsage.day} >= ${cutoff}`,
+      // Rows of running turns are not days.
+      sql`${workspaceUsage.day} not like ${HOLD_PREFIX + '%'}`,
+    ))
     .orderBy(workspaceUsage.day);
 
   return c.json({ days: rows, dailyCapUsd: DAILY_CAP_USD });
