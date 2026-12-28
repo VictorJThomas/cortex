@@ -486,8 +486,43 @@ const UNAVAILABLE = "This repository is private or doesn't exist. The hosted sit
 const TOKEN = 'ghp_s3cretvalue';
 
 /**
+ * Makes git read `config` as its global config for the rest of the test. Through HOME, because
+ * simple-git keeps GIT_* variables from the git it runs.
+ */
+async function gitHome(tc: TestContext, config: string) {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'home-'));
+  await fs.writeFile(path.join(home, '.gitconfig'), config);
+  const keys = ['HOME', 'XDG_CONFIG_HOME'];
+  const before = keys.map((key) => process.env[key]);
+  for (const key of keys) process.env[key] = home;
+  tc.after(async () => {
+    keys.forEach((key, i) => {
+      if (before[i] === undefined) delete process.env[key];
+      else process.env[key] = before[i];
+    });
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  return home;
+}
+
+test('git is told not to prompt for credentials', async (tc) => {
+  const hooks = await fs.mkdtemp(path.join(os.tmpdir(), 'hooks-'));
+  tc.after(() => fs.rm(hooks, { recursive: true, force: true }));
+  const slashed = hooks.replaceAll('\\', '/');
+  // Run by the clone itself, so it sees the environment the clone got.
+  await fs.writeFile(path.join(hooks, 'post-checkout'),
+    `#!/bin/sh\nprintf %s "$GIT_TERMINAL_PROMPT" > "${slashed}/prompt"\n`, { mode: 0o755 });
+  await gitHome(tc, `[core]\n\thooksPath = ${slashed}\n`);
+  const s = await setup(tc);
+
+  await w.ingestRepository({ repositoryId: s.id, userId }, { id: s.jobId, finalAttempt: false }, () => {}, undefined, embedder());
+
+  assert.equal(await fs.readFile(path.join(hooks, 'prompt'), 'utf8'), '0');
+});
+
+/**
  * A repository on a local server that answers every request as given. Git is told, through its
- * environment, to go there for the url with the token, and to ask no helper for credentials.
+ * global config, to go there for the url with the token, and to ask no helper for credentials.
  */
 async function refusingRemote(tc: TestContext, status: number, body: string, signedIn = false) {
   const server = createServer((_req, res) => {
@@ -496,28 +531,17 @@ async function refusingRemote(tc: TestContext, status: number, body: string, sig
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
-  const env: Record<string, string | undefined> = {
-    // This computer's own git config and helpers stay out of it.
-    GIT_CONFIG_GLOBAL: path.join(os.tmpdir(), randomUUID()),
-    GIT_CONFIG_NOSYSTEM: '1',
-    GIT_CONFIG_COUNT: '2',
-    GIT_CONFIG_KEY_0: `url.http://x-access-token:${TOKEN}@127.0.0.1:${port}/.insteadOf`,
-    GIT_CONFIG_VALUE_0: `https://x-access-token:${TOKEN}@github.com/`,
+  tc.after(() => { server.close(); });
+  await gitHome(tc, [
+    // An empty helper drops those of the system config, which HOME does not replace.
+    '[credential]', '\thelper =',
+    `[url "http://x-access-token:${TOKEN}@127.0.0.1:${port}/"]`,
+    `\tinsteadOf = https://x-access-token:${TOKEN}@github.com/`,
     // So that no test reaches GitHub.
-    GIT_CONFIG_KEY_1: `url.http://127.0.0.1:${port}/.insteadOf`,
-    GIT_CONFIG_VALUE_1: 'https://github.com/',
-    GIT_ASKPASS: undefined,
-    SSH_ASKPASS: undefined,
-  };
-  const before = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
-  const apply = (values: typeof env) => {
-    for (const [key, value] of Object.entries(values)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-  };
-  apply(env);
-  tc.after(() => { apply(before); server.close(); });
+    `[url "http://127.0.0.1:${port}/"]`,
+    '\tinsteadOf = https://github.com/',
+    '',
+  ].join('\n'));
   if (!signedIn) return `http://127.0.0.1:${port}/o/r`;
   await t.db.insert(t.workspaceMembers).values({ workspaceId, userId }).onConflictDoNothing();
   await t.db.insert(t.accounts)

@@ -25,8 +25,10 @@ export const REPOSITORY_UNAVAILABLE = "This repository is private or doesn't exi
 const REFUSED = /remote: Write access to repository not granted|remote: Repository not found|fatal: repository '[^']*' not found|fatal: could not read Username/;
 
 // Without a terminal git fails when it wants credentials. With one, as in local development, it
-// would wait for an answer. Set here because simple-git's env() replaces the whole environment.
+// would wait for an answer. Set here because simple-git's env() replaces the whole environment,
+// and named in GIT_ENV because simple-git keeps GIT_* variables from git unless they are.
 process.env.GIT_TERMINAL_PROMPT = '0';
+const GIT_ENV = { allowEnvironment: ['GIT_TERMINAL_PROMPT'] };
 
 /** Another sync holds the repository's lock, so this job has nothing to say about it yet. */
 export class SyncBusyError extends Error {
@@ -205,7 +207,7 @@ export async function ingestRepository(
 
     const cloneStart = Date.now();
     try {
-      await simpleGit().clone(cloneUrl, tmpDir.name, ['--depth', '1', '--single-branch']);
+      await simpleGit(GIT_ENV).clone(cloneUrl, tmpDir.name, ['--depth', '1', '--single-branch']);
     } catch (err) {
       if (err instanceof Error && REFUSED.test(err.message)) throw new UnrecoverableError(REPOSITORY_UNAVAILABLE);
       throw err;
