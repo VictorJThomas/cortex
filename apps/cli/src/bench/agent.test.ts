@@ -26,8 +26,10 @@ const init = (tools: string[], mcp: string[] = [], more: object = {}) => ({
 });
 
 describe('the command line of a run', () => {
+  // No drive letter of its own on Linux, where ":" separates the entries.
+  const unrelated = path.join(path.parse(ROOT).root, 'tools', 'bin');
   const source = {
-    Path: `C:\\Windows;${path.join(ROOT, 'node_modules', '.bin')}`, SystemRoot: 'C:\\Windows',
+    Path: [unrelated, path.join(ROOT, 'node_modules', '.bin')].join(path.delimiter), SystemRoot: 'C:\\Windows',
     USERPROFILE: 'C:\\Users\\someone', CORTEX_CONFIG_DIR: 'x', VOYAGE_API_KEY: 'secret', DATABASE_URL: 'postgres://x',
     ANTHROPIC_API_KEY: 'sk-test', INIT_CWD: ROOT, npm_package_name: 'Cortex', CLAUDECODE: '1',
     CLAUDE_CODE_OAUTH_TOKEN: 'token', CLAUDE_CODE_SIMPLE: '1',
@@ -40,6 +42,7 @@ describe('the command line of a run', () => {
     assert.deepEqual(Object.keys(env).filter((key) => /cortex|voyage|database|npm_|init_cwd/i.test(key)), []);
     assert.doesNotMatch(Object.values(env).join(' '), /secret|sk-test/);
     assert.ok(!Object.values(env).some((value) => value.includes(ROOT)), 'the repository is not on the PATH');
+    assert.equal(env.Path, unrelated, 'the rest of the PATH stays');
     assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, 'token');
     assert.equal(env.CLAUDE_CODE_SIMPLE, undefined);
     assert.equal(env.CLAUDE_CODE_DISABLE_CLAUDE_MDS, '1');

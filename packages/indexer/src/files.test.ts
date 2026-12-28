@@ -10,6 +10,9 @@ import { globMatcher } from './glob';
 // Built at run time so that no key-shaped literal is committed.
 const FAKE_KEY = ['sk', 'ant', 'api03', 'a1B2'.repeat(8)].join('-');
 
+// git's words for a .git that leads nowhere: the first before, the second in newer versions.
+const BROKEN_GIT = /fatal: (not a git repository|gitfile does not point to a valid repository)/;
+
 async function tree(t: TestContext, files: Record<string, string>): Promise<string> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'indexer-files-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
@@ -143,8 +146,8 @@ test('a broken .git is an error, not a folder without git', async (t) => {
     'sub/a.md': '# a\n',
   });
 
-  await assert.rejects(listFiles(dir), /not a git repository/);
-  await assert.rejects(listFiles(path.join(dir, 'sub')), /not a git repository/);
+  await assert.rejects(listFiles(dir), BROKEN_GIT);
+  await assert.rejects(listFiles(path.join(dir, 'sub')), BROKEN_GIT);
 });
 
 test('exclude ignores case on Windows, as its file system does', async (t) => {

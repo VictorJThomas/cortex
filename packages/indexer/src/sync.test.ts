@@ -40,6 +40,9 @@ const FAKE_KEY = ['sk', 'ant', 'api03', 'a1B2'.repeat(8)].join('-');
 const fn = (name: string, body = 'filler') =>
   `export function ${name}() {\n${Array.from({ length: 8 }, (_, i) => `  const v${i} = '${body} ${name} ${i}';`).join('\n')}\n}\n`;
 
+// git's words for a .git that leads nowhere: the first before, the second in newer versions.
+const BROKEN_GIT = /fatal: (not a git repository|gitfile does not point to a valid repository)/;
+
 async function write(root: string, files: Record<string, string | Buffer>) {
   for (const [name, content] of Object.entries(files)) {
     await fs.mkdir(path.dirname(path.join(root, name)), { recursive: true });
@@ -268,7 +271,7 @@ test('a missing root or a failed listing changes nothing and records the error',
   await assert.rejects(s.syncSource({ id: src.id, root: path.join(src.root, 'nowhere') }, { embedder }), /ENOENT/);
   assert.match((await repo(src.id)).lastError!, /ENOENT/);
   await write(src.root, { '.git': 'gitdir: ./missing\n' });
-  await assert.rejects(s.syncSource(src, { embedder }), /not a git repository/);
+  await assert.rejects(s.syncSource(src, { embedder }), BROKEN_GIT);
 
   assert.deepEqual(await writes(), []);
   assert.deepEqual((await repo(src.id)).lastSyncedAt, was.lastSyncedAt);
