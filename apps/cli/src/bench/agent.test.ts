@@ -217,6 +217,36 @@ describe('what a run reports at its start', () => {
     assert.match(checkInit('A', init([...BUILT_IN], [], { permissionMode: 'default' })).join(), /permission/);
     assert.match(checkInit('A', { type: 'system', subtype: 'init' }).join(), /tool/);
   });
+
+  const OWN = ['agents-md', 'telemetry', 'privacy', 'plugin-authoring', 'flag-gate', 'flag', 'verbs']
+    .map((part) => ({ name: `cc-plugin-${part}`, path: 'builtin', source: `cc-plugin-${part}@builtin` }));
+  const withPlugins = (condition: 'A' | 'C', plugins: unknown[]) => checkInit(condition, condition === 'A'
+    ? init([...BUILT_IN], [], { plugins })
+    : init(cortex, ['cortex'], { plugins }));
+
+  for (const condition of ['A', 'C'] as const) {
+    it(`accepts the parts of Claude Code it lists as plugins, in ${condition}`, () => {
+      assert.deepEqual(withPlugins(condition, OWN), []);
+    });
+
+    it(`refuses every other plugin, in ${condition}`, () => {
+      const [own] = OWN;
+      const others = [
+        { name: 'cc-plugin-new', path: 'builtin', source: 'cc-plugin-new@builtin' },
+        { ...own, path: '/home/someone/plugins/cc-plugin-agents-md' },
+        { ...own, source: 'cc-plugin-agents-md@market' },
+        { ...own, source: 'cc-plugin-flag@builtin' },
+        { name: own.name, source: own.source },
+        { name: own.name, path: own.path },
+        { name: own.name },
+        own.name,
+      ];
+      for (const other of others) {
+        const name = typeof other === 'string' ? other : other.name;
+        assert.deepEqual(withPlugins(condition, [...OWN, other]), [`plugin "${name}"`], JSON.stringify(other));
+      }
+    });
+  }
 });
 
 describe('grading', () => {

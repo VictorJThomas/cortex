@@ -153,6 +153,14 @@ const names = (value: unknown): string[] | null => (Array.isArray(value)
   ? value.map((entry) => (typeof entry === 'string' ? entry : String((entry as { name?: unknown }).name)))
   : null);
 
+// Claude Code 2.1.358 lists these parts of itself as plugins in every session, also with --restricted or --bare.
+const OWN_PLUGINS = ['agents-md', 'telemetry', 'privacy', 'plugin-authoring', 'flag-gate', 'flag', 'verbs']
+  .map((part) => `cc-plugin-${part}`);
+const isOwnPlugin = (entry: unknown) => {
+  const { name, path: from, source } = (entry ?? {}) as { name?: unknown; path?: unknown; source?: unknown };
+  return typeof name === 'string' && OWN_PLUGINS.includes(name) && from === 'builtin' && source === `${name}@builtin`;
+};
+
 /** What in the `system/init` line of a run is not on the condition's list. Empty: it may go on. */
 export function checkInit(condition: Condition, init: Line): string[] {
   const problems: string[] = [];
@@ -168,8 +176,9 @@ export function checkInit(condition: Condition, init: Line): string[] {
   if (cortex && !servers.some((s) => s.name === 'cortex' && s.status === 'connected')) {
     problems.push('server "cortex" is not connected');
   }
-  for (const [field, what] of [['plugins', 'plugin'], ['skills', 'skill']] as const) {
-    problems.push(...(names(init[field]) ?? []).map((name) => `${what} "${name}"`));
+  const plugins = Array.isArray(init.plugins) ? init.plugins.filter((entry) => !isOwnPlugin(entry)) : init.plugins;
+  for (const [value, what] of [[plugins, 'plugin'], [init.skills, 'skill']] as const) {
+    problems.push(...(names(value) ?? []).map((name) => `${what} "${name}"`));
   }
   if (init.permissionMode !== 'dontAsk') problems.push(`permission mode "${String(init.permissionMode)}"`);
   return problems;
